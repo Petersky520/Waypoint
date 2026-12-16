@@ -186,3 +186,20 @@ p{color:#536671;line-height:1.8}
 @media(max-width:855px){header button:not(#mode) span{display:none}}
 @media(max-width:395px){header{gap:4px}header button{padding:0;width:32px}#mode{margin-right:0}}
 @media(max-width:355px){#mode svg:first-child{display:none}header{gap:2px}}
+#tutorial{display:flex;flex-direction:column;gap:14px}
+.tutorial-top{display:flex;align-items:center;gap:10px}
+.tutorial-dots{display:flex;gap:6px;align-items:center}
+.tutorial-dots span{width:7px;height:7px;border-radius:99px;background:#d6e0e4;transition:width .18s,background .18s}
+.tutorial-dots span.active{width:20px;background:var(--accent)}
+.tutorial-step{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tutorial-skip{margin-left:auto;min-height:28px;padding:0 8px;font-size:12px;color:var(--muted)}
+.tutorial-hero{display:flex;align-items:center;gap:12px}
+.tutorial-badge{width:44px;height:44px;border-radius:14px;background:var(--tint);color:var(--accent);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.tutorial-badge svg{width:22px;height:22px;stroke-width:1.9}
+.tutorial-hero h3{margin:0;font-size:17px;line-height:1.35;color:var(--ink)}
+.tutorial-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:9px;color:#475a66;line-height:1.65;font-size:13.5px}
+.tutorial-list b{color:var(--ink);font-weight:600}
+.tutorial-actions{display:flex;gap:10px;margin-top:4px}
+.tutorial-actions .primary{flex:1;height:44px;font-size:15px}
+.tutorial-secondary{min-width:94px;height:44px;padding:0 14px;border-radius:12px;background:#eef3f5;color:#465864;font-weight:600;font-size:14px}
+.tutorial-replay{width:100%;height:42px;margin-bottom:8px;border-radius:12px;background:var(--tint);color:var(--accent);font-weight:600;font-size:14px}

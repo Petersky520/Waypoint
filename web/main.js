@@ -429,7 +429,9 @@ window.onPlaces=(id,items)=>{
   results(items,items.length?'搜索结果':'未找到地点或系统地理编码不可用，请输入坐标')
 }
 
+let onClose=null
 function modal(title,html='') {
+  onClose=null
   cancelReading()
   closeSearch()
   $('#title').textContent=title
@@ -437,7 +439,10 @@ function modal(title,html='') {
   $('#overlay').hidden=false
   return $('#content')
 }
-function close(){ $('#overlay').hidden=true }
+function close(){
+  $('#overlay').hidden=true
+  if(onClose) {const fn=onClose;onClose=null;fn()}
+}
 $('#overlay').onclick=e=>{if(e.target===$('#overlay')) close()}
 $('#close').onclick=close
 document.onkeydown=e=>{if(e.key==='Escape'){close();closeSearch()}}
@@ -487,8 +492,119 @@ $('#saved').onclick=()=>{
     list.append(row)
   })
 }
+const tutorialSteps=[
+  {
+    icon:'Box',
+    heading:'选择适合你的模拟模式',
+    items:[
+      ['沙盒模式（推荐）','无需 Root 或开发者选项，直接把应用导入内置 NewBlackbox 沙盒运行，独立同步定位、步频与 NFC，不影响手机原应用。'],
+      ['系统模式','需先在手机「开发者选项 → 选择模拟位置信息应用」中勾选迹点，开启后对系统 GPS 应用生效。'],
+      ['随时切换','点击顶部模式按钮可切换模式、管理沙盒或浏览本机应用。']
+    ]
+  },
+  {
+    icon:'Route',
+    heading:'选点定位与拟真跑步路线',
+    items:[
+      ['定点模拟','点击地图、搜索地名/经纬度，或点左下角「本机定位」快速填入坐标。'],
+      ['路线与循环','切换「路线模拟」后依次点地图画线，可设置循环次数或开启「无限循环」，多圈自动平滑回起点不瞬移。'],
+      ['单位与拟真跑步','支持 km/h、m/s、分/km 切换；默认开启「拟真跑步」，速度、步频与路线会像真人跑步一样自然波动。']
+    ]
+  },
+  {
+    icon:'Smartphone',
+    heading:'沙盒导入、权限授权与 NFC',
+    items:[
+      ['导入应用','点击「开始模拟 → 启动沙盒测试应用 → 打开 NewBlackbox 沙盒」，可按应用名称从本机导入或选择单个 APK。'],
+      ['关键权限','在沙盒页可一键申请「运动权限」（计步）与「相机权限」（拍照/人脸识别）；指纹与生物识别已自动支持。'],
+      ['NFC 模拟','支持贴近读取实体 NFC 标签或输入链接，直接向沙盒内应用触发模拟 NFC 跳转。']
+    ]
+  },
+  {
+    icon:'Play',
+    heading:'实时控制与常用技巧',
+    items:[
+      ['模拟控制','运行中可查看当前圈数、实时速度/配速、步频与里程，并随时暂停、继续或停止模拟。'],
+      ['收藏与图层','点星标可收藏常用地点或路线（连同速度单位和循环设置）；点右上角图层按钮可切换简洁图、街道图或卫星图。'],
+      ['随时回看','之后需要查看操作说明时，点击顶部「使用指南」即可重新打开本教程。']
+    ]
+  }
+]
+function tutorial(index=0) {
+  const step=tutorialSteps[index]
+  const total=tutorialSteps.length
+  const last=index===total-1
+  const box=modal('新手教程')
+  onClose=()=>store('tutorialSeen',true)
+  const wrap=document.createElement('div')
+  wrap.id='tutorial'
+  wrap.dataset.step=String(index+1)
+  const top=document.createElement('div')
+  top.className='tutorial-top'
+  const dots=document.createElement('div')
+  dots.className='tutorial-dots'
+  tutorialSteps.forEach((_,i)=>{
+    const dot=document.createElement('span')
+    if(i===index) dot.className='active'
+    dots.append(dot)
+  })
+  const counter=document.createElement('span')
+  counter.className='tutorial-step'
+  counter.textContent=(index+1)+' / '+total
+  top.append(dots,counter)
+  if(!last && index>0) {
+    const skip=document.createElement('button')
+    skip.type='button'
+    skip.id='tutorialSkip'
+    skip.className='tutorial-skip'
+    skip.textContent='跳过'
+    skip.onclick=close
+    top.append(skip)
+  }
+  const hero=document.createElement('div')
+  hero.className='tutorial-hero'
+  const badge=document.createElement('span')
+  badge.className='tutorial-badge'
+  badge.append(icon(step.icon))
+  const heading=document.createElement('h3')
+  heading.textContent=step.heading
+  hero.append(badge,heading)
+  const list=document.createElement('ul')
+  list.className='tutorial-list'
+  for(const [lead,detail] of step.items) {
+    const li=document.createElement('li')
+    const strong=document.createElement('b')
+    strong.textContent=lead+'：'
+    li.append(strong,document.createTextNode(detail))
+    list.append(li)
+  }
+  const actions=document.createElement('div')
+  actions.className='tutorial-actions'
+  const left=document.createElement('button')
+  left.type='button'
+  left.className='tutorial-secondary'
+  if(index===0) {
+    left.id='tutorialSkip'
+    left.textContent='跳过教程'
+    left.onclick=close
+  } else {
+    left.id='tutorialPrev'
+    left.textContent='上一步'
+    left.onclick=()=>tutorial(index-1)
+  }
+  const next=document.createElement('button')
+  next.type='button'
+  next.id='tutorialNext'
+  next.className='primary'
+  next.textContent=last?'开始使用':'下一步'
+  next.onclick=()=>last?close():tutorial(index+1)
+  actions.append(left,next)
+  wrap.append(top,hero,list,actions)
+  box.append(wrap)
+}
 function guidance() {
-  const box=modal('使用指南','<p><b>地图图层</b><br>点击地图右上角的图层按钮，可切换简洁地图、标准街道图和卫星地图。卫星影像来自 Esri，并非实时画面。</p><p><b>本机应用</b><br>点击顶部四格图标查看当前用户资料中的应用。列表仅在手机上读取。普通启动不会授予沙盒数据，支持的应用需要你确认才会接收本次模拟。</p><p><b>本机定位</b><br>点击地图左下方按钮，允许使用期间访问位置。定点模式会填入当前坐标，路线模式会追加一个点。定位只读取一次，再次点击可取消。模拟期间请先停止模拟。</p><p><b>导入 APK</b><br>点击顶部的安装包图标，选择「导入 NewBlackbox 沙盒」或「交给系统安装」。</p><p><b>定点与路线</b><br>点击地图或搜索纬度、经度。切换路线后依次添加途经点，可选 km/h、m/s 或分/km（小数分钟）。设置循环次数或开启无限循环，多圈路线会从末点连回起点。拟真跑步会让速度、步频和路线轻微抖动，定点时只改变步频。步频设为 0 可关闭计步，暂停和到达后停止计步。</p><p><b>沙盒模式</b><br>沙盒和测试表已内置。开始模拟后点「启动沙盒测试应用 → 打开 NewBlackbox 沙盒」，在容器内导入并启动可信测试包。仅影响容器内的兼容副本，不改系统计步。</p><p><b>NFC 模拟</b><br>在模式菜单或「启动沙盒测试应用」中打开「NFC 模拟」，可贴近读取实体 NFC 标签或手动输入链接，直接向 NewBlackbox 沙盒内应用发送模拟 NFC Intent（不发射射频信号）。</p><p><b>系统模式</b><br>连续点击系统版本号 7 次启用开发者选项，找到「选择模拟位置信息应用」，选择迹点，并打开手机定位。仅在授权测试设备使用，结束后点击停止。</p><p>收藏保存在本机。在线地图请求会包含浏览区域，地名搜索使用系统地理编码服务。</p>')
+  const box=modal('使用指南','<button type="button" id="replayTutorial" class="tutorial-replay">重新查看新手教程</button><p><b>地图图层</b><br>点击地图右上角的图层按钮，可切换简洁地图、标准街道图和卫星地图。卫星影像来自 Esri，并非实时画面。</p><p><b>本机应用</b><br>点击顶部四格图标查看当前用户资料中的应用。列表仅在手机上读取。普通启动不会授予沙盒数据，支持的应用需要你确认才会接收本次模拟。</p><p><b>本机定位</b><br>点击地图左下方按钮，允许使用期间访问位置。定点模式会填入当前坐标，路线模式会追加一个点。定位只读取一次，再次点击可取消。模拟期间请先停止模拟。</p><p><b>导入 APK</b><br>点击顶部的安装包图标，选择「导入 NewBlackbox 沙盒」或「交给系统安装」。</p><p><b>定点与路线</b><br>点击地图或搜索纬度、经度。切换路线后依次添加途经点，可选 km/h、m/s 或分/km（小数分钟）。设置循环次数或开启无限循环，多圈路线会从末点连回起点。拟真跑步会让速度、步频和路线轻微抖动，定点时只改变步频。步频设为 0 可关闭计步，暂停和到达后停止计步。</p><p><b>沙盒模式</b><br>沙盒和测试表已内置。开始模拟后点「启动沙盒测试应用 → 打开 NewBlackbox 沙盒」，在容器内导入并启动可信测试包。仅影响容器内的兼容副本，不改系统计步。</p><p><b>NFC 模拟</b><br>在模式菜单或「启动沙盒测试应用」中打开「NFC 模拟」，可贴近读取实体 NFC 标签或手动输入链接，直接向 NewBlackbox 沙盒内应用发送模拟 NFC Intent（不发射射频信号）。</p><p><b>系统模式</b><br>连续点击系统版本号 7 次启用开发者选项，找到「选择模拟位置信息应用」，选择迹点，并打开手机定位。仅在授权测试设备使用，结束后点击停止。</p><p>收藏保存在本机。在线地图请求会包含浏览区域，地名搜索使用系统地理编码服务。</p>')
+  $('#replayTutorial').onclick=()=>tutorial(0)
   if(native) {
     box.append(entry('手机隔离空间','前往系统安全设置，查找私密空间','Box',()=>native.command('security','')))
     box.append(entry('开发者选项','前往设置模拟位置应用','Smartphone',()=>native.command('settings','')))
@@ -526,6 +642,7 @@ $('#mode').onclick=()=>{
   box.append(entry('管理 NewBlackbox 沙盒','导入和管理测试应用，或试用内置测试表','PackagePlus',openBox))
   box.append(entry('NFC 模拟','读取实体标签或发送模拟 NFC 跳转到沙盒应用','Nfc',openNfc))
   box.append(entry('本机应用','浏览当前空间的系统应用和已安装应用','LayoutGrid',()=>$('#apps').click()))
+  box.append(entry('新手使用教程','分步了解模拟定位、路线跑步与沙盒使用','CircleHelp',()=>tutorial(0)))
   box.append(entry('隔离与授权说明','查看操作步骤','CircleHelp',guidance))
 }
 $('#launch').onclick=()=>{
@@ -721,3 +838,4 @@ function preview(plan) {
 render()
 center()
 if(native) {sync();setInterval(sync,500)}
+if(!read('tutorialSeen',false) && !live) tutorial(0)

@@ -15,6 +15,17 @@ with sync_playwright() as p:
     errors=[]
     page.on('pageerror',lambda msg:errors.append(str(msg)))
     page.goto(url)
+    page.wait_for_selector('#tutorial[data-step="1"]')
+    page.click('#tutorialNext')
+    page.wait_for_selector('#tutorial[data-step="2"]')
+    page.click('#tutorialPrev')
+    page.wait_for_selector('#tutorial[data-step="1"]')
+    for step in (2, 3, 4):
+        page.click('#tutorialNext')
+        page.wait_for_selector(f'#tutorial[data-step="{step}"]')
+    page.click('#tutorialNext')
+    assert page.is_hidden('#overlay')
+    assert page.evaluate("JSON.parse(localStorage.getItem('tutorialSeen'))") is True
     page.wait_for_selector('.pin')
     page.wait_for_timeout(2600)
     if shots: page.screenshot(path=shots+'/home.png')
@@ -76,6 +87,11 @@ with sync_playwright() as p:
     assert page.text_content('#steps')=='0'
     page.click('#stop')
     page.click('#help')
+    page.click('#replayTutorial')
+    page.wait_for_selector('#tutorial[data-step="1"]')
+    page.click('#tutorialSkip')
+    assert page.is_hidden('#overlay')
+    page.click('#help')
     page.click('#content .entry')
     page.wait_for_selector('#content:has-text("Leaflet")')
     page.click('#close')
@@ -105,6 +121,7 @@ with sync_playwright() as p:
         state:()=> '{}',locate:id=>window.ticket=id,command:cmd=>window.sent=cmd
     }''')
     page.reload()
+    assert page.is_hidden('#overlay')
     assert page.is_visible('#imageryCredit')
     page.click('#layer')
     assert page.get_attribute('[data-layer="satellite"]','aria-pressed')=='true'
