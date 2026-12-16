@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' https://tiles.openfreemap.org https://static.arcgis.com; frame-src 'none'; base-uri 'none'; object-src 'none'">
+<title>迹点 · 模拟定位</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 48 48" fill="none"><rect width="48" height="48" rx="13" fill="#008477"/><path d="M24 40C21 37 11 28 11 20a13 13 0 1 1 26 0c0 8-10 17-13 20Z" fill="white"/><path fill="#008477" d="M16 24l13-10-4 15-3-7Z"/></svg>
+  <strong>迹点</strong><span class="tagline">模拟定位</span>
+  <button id="mode"><i data-icon="Box"></i><span>沙盒模式</span><i data-icon="ChevronDown"></i></button>
+  <button id="apps" aria-label="本机应用" title="本机应用"><i data-icon="LayoutGrid"></i><span>本机应用</span></button>
+  <button id="importApk" aria-label="导入 APK" title="导入 APK"><i data-icon="PackagePlus"></i><span>导入 APK</span></button>
+  <button id="saved" aria-label="我的收藏"><i data-icon="Star"></i><span>我的收藏</span></button>
+  <button id="help" aria-label="使用指南"><i data-icon="CircleHelp"></i><span>使用指南</span></button>
+</header>
+<main>
+  <div id="map"></div>
+  <form id="search" class="card">
+    <button aria-label="搜索"><i data-icon="Search"></i></button>
+    <input placeholder="搜索地点或输入纬度, 经度" maxlength="100" aria-label="搜索地点或坐标" enterkeyhint="search" autocomplete="off">
+    <button type="button" id="clear" aria-label="关闭搜索" hidden><i data-icon="X"></i></button>
+    <div id="results" class="card" hidden></div>
+  </form>
+  <article class="card" id="panel">
+    <div id="tabs">
+      <button id="fixed" class="active"><i data-icon="MapPin"></i>定点模拟</button>
+      <button id="route"><i data-icon="Route"></i>路线模拟</button>
+    </div>
+    <div class="section">
+      <div class="row">
+        <h2 id="place"></h2>
+        <button id="copy" aria-label="复制坐标" title="复制坐标"><i data-icon="Copy"></i></button>
+        <button id="favorite" aria-label="收藏" title="收藏"><i data-icon="Star"></i></button>
+      </div>
+      <div id="fixedFields">
+        <div class="pair">
+          <label>纬度<input id="lat" inputmode="text" autocomplete="off"></label>
+          <label>经度<input id="lon" inputmode="text" autocomplete="off"></label>
+        </div>
+        <div class="note"><i data-icon="MousePointerClick"></i>点击地图选点，或直接修改坐标<span>WGS-84</span></div>
+      </div>
+      <div id="routeFields" hidden>
+        <div class="row" id="routeTools">
+          <span id="length"></span>
+          <button id="undo"><i data-icon="Undo2"></i>撤销</button>
+          <button id="reset"><i data-icon="Trash2"></i>清空</button>
+        </div>
+        <div class="note" id="routeNote"></div>
+      </div>
+    </div>
+    <div class="section controls">
+      <div class="row" id="velocity" hidden>
+        <i data-icon="Gauge"></i><label for="speed">移动速度</label>
+        <div class="stepper"><button aria-label="减小速度值" data-delta="-0.5"><i data-icon="Minus"></i></button><input type="number" min="1" max="200" step="0.5" id="speed" value="5" inputmode="decimal"><small>km/h</small><button aria-label="增大速度值" data-delta="0.5"><i data-icon="Plus"></i></button></div>
+        <div id="speedUnits" role="group" aria-label="速度单位">
+          <button data-unit="kmh" aria-pressed="true">km/h</button>
+          <button data-unit="ms" aria-pressed="false">m/s</button>
+          <button data-unit="pace" aria-pressed="false">分/km</button>
+        </div>
+      </div>
+      <div class="row" id="loopControl" hidden>
+        <i data-icon="Repeat"></i><label for="loops">循环次数</label>
+        <button id="infiniteLoop" class="toggle" aria-pressed="false"><i data-icon="InfinityIcon"></i>无限循环</button>
+        <div class="stepper"><button aria-label="减少圈数" data-delta="-1"><i data-icon="Minus"></i></button><input type="number" id="loops" min="1" max="999" value="1" inputmode="numeric"><small>圈</small><button aria-label="增加圈数" data-delta="1"><i data-icon="Plus"></i></button></div>
+      </div>
+      <div class="row" id="cadenceControl">
+        <i data-icon="Footprints"></i><label for="cadence">模拟步频</label>
+        <div class="stepper"><button aria-label="降低步频" data-delta="-10"><i data-icon="Minus"></i></button><input type="number" min="0" max="300" id="cadence" value="120" inputmode="numeric"><small>步/分</small><button aria-label="提高步频" data-delta="10"><i data-icon="Plus"></i></button></div>
+      </div>
+      <div class="row" id="jitterControl">
+        <i data-icon="Activity"></i>
+        <label for="jitterToggle">拟真跑步<small>速度·步频·路线抖动</small></label>
+        <button id="jitterToggle" class="toggle" aria-pressed="true">已开启</button>
+      </div>
+    </div>
+    <button class="primary" id="start"><i data-icon="Play"></i>开始模拟</button>
+    <div id="scope"></div>
+  </article>
+  <article class="card" id="live" hidden>
+    <div class="row"><span id="dot"></span><h2 id="liveTitle"></h2><button id="liveCopy" aria-label="复制当前坐标"><i data-icon="Copy"></i></button></div>
+    <div id="coords"></div>
+    <div id="liveSpeed" hidden></div>
+    <button id="launch"><i data-icon="Box"></i>启动沙盒测试应用<i data-icon="ArrowUpRight"></i></button>
+    <progress id="progress" max="1" value="0"></progress>
+    <div id="metrics">
+      <div><b id="time"></b>时长</div>
+      <div><b id="steps"></b>步数</div>
+      <div><b id="rate"></b>步/分</div>
+      <div id="traveled"><b></b>里程</div>
+    </div>
+    <div class="row">
+      <button class="primary" id="pause"></button>
+      <button id="stop"><i data-icon="Square"></i>停止模拟</button>
+    </div>
+  </article>
+  <button id="layer" class="card" aria-label="切换底图" title="切换底图"><i data-icon="Layers"></i></button>
+  <button id="locate" class="card" aria-live="polite"><i data-icon="LocateFixed"></i><span>本机定位</span></button>
+  <aside>
+    <div class="card zoom"><button id="in" aria-label="放大"><i data-icon="Plus"></i></button><button id="out" aria-label="缩小"><i data-icon="Minus"></i></button></div>
+    <button id="center" class="card" aria-label="返回选点" title="返回选点"><i data-icon="MapPin"></i></button>
+  </aside>
+  <div id="credit"><span id="streetCredit"><a href="https://openfreemap.org/">OpenFreeMap</a> <a href="https://openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
+    <span id="imageryCredit" hidden><a href="https://www.esri.com/">Powered by Esri</a> · <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" id="sources"></a></span>
+  </div>
+  <button id="retry" hidden>底图加载失败，点击重试</button>
+</main>
+<div id="overlay" hidden>
+  <section class="card" role="dialog" aria-modal="true" aria-labelledby="title">
+    <div class="row"><h2 id="title"></h2><button id="close" aria-label="关闭"><i data-icon="X"></i></button></div>
+    <div id="content"></div>
+  </section>
+</div>
+<output hidden></output>
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

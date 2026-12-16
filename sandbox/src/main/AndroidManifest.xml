@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".BoxActivity" android:exported="false" android:process=":sandbox"
+            android:launchMode="singleTop" android:theme="@style/BoxTheme"/>
+        <activity android:name=".NfcActivity" android:exported="false" android:process=":sandbox"
+            android:launchMode="singleTop" android:theme="@style/BoxTheme"
+            android:windowSoftInputMode="adjustResize|stateHidden"/>
+        <service android:name=".PlaybackService" android:exported="false" android:process=":sandbox"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-controlled route and cadence playback for a selected virtual test application"/>
+        </service>
+    </application>
+</manifest>

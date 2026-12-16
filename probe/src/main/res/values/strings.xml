@@ -1,0 +1,4 @@
+<resources>
+    <string name="steps">%1$d 步</string>
+    <string name="cadence">%1$d 步/分</string>
+</resources>

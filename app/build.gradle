@@ -1,0 +1,76 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.waypoint.mock'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.waypoint.mock'
+        minSdk 28
+        targetSdk 35
+        versionCode 6
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+
+    def keystorePropertiesFile = rootProject.file('keystore.properties')
+    if (keystorePropertiesFile.isFile()) {
+        def keystoreProperties = new Properties()
+        keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+        def storePath = keystoreProperties.getProperty('storeFile')
+        def keystoreFile = storePath ? rootProject.file(storePath) : null
+        if (keystoreFile?.isFile()) {
+            signingConfigs {
+                release {
+                    storeFile keystoreFile
+                    storePassword keystoreProperties.getProperty('storePassword')
+                    keyAlias keystoreProperties.getProperty('keyAlias')
+                    keyPassword keystoreProperties.getProperty('keyPassword')
+                }
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingConfigs.findByName('release') != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    packaging { jniLibs.useLegacyPackaging = true }
+    testOptions { unitTests.includeAndroidResources = true }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation project(':sandbox')
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+
+// The sample is loaded only as a virtual guest. No second Android installation.
+def sampleAssets = layout.buildDirectory.dir('generated/guestAssets')
+def bundleProbe = tasks.register('bundleProbe', Sync) {
+    dependsOn ':probe:assembleDebug'
+    from(project(':probe').layout.buildDirectory.dir('outputs/apk/debug')) {
+        include 'probe-debug.apk'
+        rename 'probe-debug.apk', 'test-meter.apk'
+    }
+    into sampleAssets
+    doLast {
+        if (!new File(destinationDir, 'test-meter.apk').isFile())
+            throw new GradleException('Missing test meter')
+    }
+}
+android.sourceSets.main.assets.srcDir(sampleAssets)
+tasks.named('preBuild').configure { dependsOn bundleProbe }

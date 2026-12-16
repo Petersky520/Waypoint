@@ -1,0 +1,26 @@
+<resources>
+    <string name="unknown_version">未知</string>
+    <string name="package_summary">%1$s\n版本 %2$s  ·  最低 API %3$d</string>
+    <string name="close">关闭</string>
+    <string name="installed">安装完成</string>
+    <string name="pick">选择 APK</string>
+    <string name="picker_missing">未找到系统文件选择器，请从文件管理器安装。</string>
+    <string name="no_grant">尚未获得安装授权，可关闭或重新打开设置。</string>
+    <string name="install_incomplete">安装已取消或未完成。请核对设备兼容性、签名和系统安装策略。</string>
+    <string name="reading">正在读取 APK…</string>
+    <string name="unreadable">无法读取安装包</string>
+    <string name="invalid_apk">请选择完整、可读取的单个 APK，并检查剩余空间。不支持拆分包或 XAPK。</string>
+    <string name="choose_again">重新选择</string>
+    <string name="review">核对安装包</string>
+    <string name="notice">仅安装来自可信来源的应用。系统会在当前用户空间请求确认。安装后可检测沙盒接口，普通应用的系统计步数据不会改变。</string>
+    <string name="install">交给系统安装</string>
+    <string name="cleared">缓存已清理，请重新选择 APK。</string>
+    <string name="authorize">请在系统设置中授权迹点安装应用，返回后再次核对并点击安装。</string>
+    <string name="installer_missing">当前设备无法通过迹点安装，请从系统文件管理器打开 APK。</string>
+    <string name="incompatible">未检测到迹点沙盒接口。此应用无法通过迹点接收模拟步频或步数。</string>
+    <string name="compatible">已检测到迹点沙盒接口。返回地图开始沙盒模拟，再点「启动沙盒测试应用」选择它。</string>
+    <string name="back">返回地图</string>
+    <string name="share_notice">已检测到迹点沙盒接口。打开后，该应用可读取本次路线、坐标和步频数据，直至模拟结束。</string>
+    <string name="share">分享本次模拟并打开</string>
+    <string name="open_failed">无法启动接收应用，请重新选择。</string>
+</resources>

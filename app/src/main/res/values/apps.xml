@@ -1,0 +1,32 @@
+<resources>
+    <string name="apps_title">本机应用</string>
+    <string name="apps_back">返回地图</string>
+    <string name="apps_import">导入 APK</string>
+    <string name="apps_search">搜索应用名称或包名</string>
+    <string name="apps_all">全部</string>
+    <string name="apps_system">系统自带</string>
+    <string name="apps_user">用户安装</string>
+    <string name="apps_compatible">支持沙盒</string>
+    <string name="apps_loading">正在读取当前空间的应用…</string>
+    <string name="apps_count">当前空间 · %1$d 个应用</string>
+    <string name="apps_empty">没有匹配的应用，请尝试其他筛选条件。</string>
+    <string name="apps_empty_sandbox">没有找到支持沙盒的应用。可在当前空间安装「迹点接收器」。</string>
+    <string name="apps_load_error">无法读取应用列表，请检查当前空间的权限。</string>
+    <string name="apps_open">打开应用</string>
+    <string name="apps_failed">应用不可用或系统不允许打开，请重新选择。</string>
+    <string name="apps_no_session">本次模拟已结束，请重新开始。</string>
+    <string name="apps_sandbox_info">此应用声明了迹点沙盒接口。请先返回地图，在沙盒模式下开始模拟。</string>
+    <string name="apps_standard_info">此应用未声明迹点沙盒接口。打开时不会传递模拟路线、位置或步频。</string>
+    <string name="apps_share_info">分享后，所选应用可读取本次路线、坐标、步频和步数，直到模拟停止。请确认应用来源可信。</string>
+    <string name="apps_footer">仅列出当前空间可见的桌面应用和沙盒接收应用。普通打开不会分享模拟数据。</string>
+    <style name="AppFilter">
+        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:button">@null</item>
+        <item name="android:background">@drawable/app_filter</item>
+        <item name="android:textColor">@color/app_filter_text</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+</resources>

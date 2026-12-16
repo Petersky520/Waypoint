@@ -1,0 +1,15 @@
+{
+  "name": "web",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "esbuild main.js --bundle --minify --target=chrome87 --outfile=../app/src/main/assets/app.js && node licenses.cjs"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "@mapbox/vector-tile": "^2.0.4",
+    "esbuild": "^0.25.12",
+    "lucide": "^0.468.0",
+    "pbf": "^4.0.1"
+  }
+}
