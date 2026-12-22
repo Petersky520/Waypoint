@@ -42,19 +42,18 @@ public class ContentProviderCompat {
     }
 
     public static ContentProviderClient acquireContentProviderClientRetry(Context context, Uri uri, int retryCount) {
+        long startTime = System.currentTimeMillis();
         ContentProviderClient client = acquireContentProviderClient(context, uri);
         if (client == null) {
             int retry = 0;
-            long startTime = System.currentTimeMillis();
-            long timeout = 2000; 
-            
+            long timeout = 2000;
+
             while (retry < retryCount && client == null) {
-                
                 if (System.currentTimeMillis() - startTime > timeout) {
                     break;
                 }
-                
-                SystemClock.sleep(200); 
+
+                SystemClock.sleep(200);
                 retry++;
                 client = acquireContentProviderClient(context, uri);
             }
@@ -63,19 +62,18 @@ public class ContentProviderCompat {
     }
 
     public static ContentProviderClient acquireContentProviderClientRetry(Context context, String name, int retryCount) {
+        long startTime = System.currentTimeMillis();
         ContentProviderClient client = acquireContentProviderClient(context, name);
         if (client == null) {
             int retry = 0;
-            long startTime = System.currentTimeMillis();
-            long timeout = 2000; 
-            
+            long timeout = 2000;
+
             while (retry < retryCount && client == null) {
-                
                 if (System.currentTimeMillis() - startTime > timeout) {
                     break;
                 }
-                
-                SystemClock.sleep(200); 
+
+                SystemClock.sleep(200);
                 retry++;
                 client = acquireContentProviderClient(context, name);
             }

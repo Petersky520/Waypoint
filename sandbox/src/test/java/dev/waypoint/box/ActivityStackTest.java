@@ -175,6 +175,27 @@ public class ActivityStackTest {
         ActivityManagerCompat.setActivityOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
 
+    @Test public void blackManagerGetServiceDoesNotPingAliveBinder() {
+        int[] pings = new int[1];
+        android.os.IBinder fakeBinder = new Binder() {
+            @Override public boolean pingBinder() {
+                pings[0]++;
+                return true;
+            }
+            @Override public boolean isBinderAlive() {
+                return true;
+            }
+        };
+        IInterface fakeService = () -> fakeBinder;
+        top.niunaijun.blackbox.fake.frameworks.BlackManager<IInterface> manager =
+                new top.niunaijun.blackbox.fake.frameworks.BlackManager<>() {
+                    @Override protected String getServiceName() { return "test"; }
+                };
+        ReflectionHelpers.setField(manager, "mService", fakeService);
+        assertSame(fakeService, manager.getService());
+        assertEquals("getService should not execute a synchronous pingBinder IPC", 0, pings[0]);
+    }
+
     private int launch(Bundle bundle) {
         int flags = 0x40 | ActivityManagerCompat.START_FLAG_DEBUG
                 | ActivityManagerCompat.START_FLAG_NATIVE_DEBUGGING

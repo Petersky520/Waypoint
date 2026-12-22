@@ -964,16 +964,12 @@ public class BlackBoxCore extends ClientConfiguration {
             
             if (isBlackProcess()) {
                 ContentProviderDelegate.init();
-            }
-            if (!isServerProcess()) {
-                
+            } else if (!isServerProcess()) {
                 try {
                     ServiceManager.initBlackManager();
                 } catch (Exception e) {
                     Slog.w(TAG, "Failed to initialize ServiceManager, continuing with fallback: " + e.getMessage());
                 }
-                
-                
                 getBPackageManager().resetTransactionThrottler();
             }
             
@@ -986,7 +982,7 @@ public class BlackBoxCore extends ClientConfiguration {
             
             
             try {
-                if (!isServerProcess()) {
+                if (!isServerProcess() && !isBlackProcess()) {
                     ServiceManager.initBlackManager();
                 }
             } catch (Exception fallbackEx) {
@@ -1704,11 +1700,13 @@ public class BlackBoxCore extends ClientConfiguration {
             }
             
             
-            try {
-                ServiceManager.initBlackManager();
-                Slog.d(TAG, "ServiceManager initialized successfully");
-            } catch (Exception e) {
-                Slog.w(TAG, "ServiceManager initialization failed: " + e.getMessage());
+            if (!get().isBlackProcess() && !get().isServerProcess()) {
+                try {
+                    ServiceManager.initBlackManager();
+                    Slog.d(TAG, "ServiceManager initialized successfully");
+                } catch (Exception e) {
+                    Slog.w(TAG, "ServiceManager initialization failed: " + e.getMessage());
+                }
             }
             
             

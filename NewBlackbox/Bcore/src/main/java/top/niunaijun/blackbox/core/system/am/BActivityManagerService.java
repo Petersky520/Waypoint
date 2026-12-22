@@ -49,9 +49,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public ComponentName startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
-        }
+        userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
         return null;
     }
 
@@ -99,9 +97,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public IBinder peekService(Intent intent, String resolvedType, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.peekService(intent, resolvedType, userId);
-        }
+        return userSpace.mActiveServices.peekService(intent, resolvedType, userId);
     }
 
     @Override
@@ -266,57 +262,43 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public void onStartCommand(Intent intent, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.onStartCommand(intent, userId);
-        }
+        userSpace.mActiveServices.onStartCommand(intent, userId);
     }
 
     @Override
     public UnbindRecord onServiceUnbind(Intent proxyIntent, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.onServiceUnbind(proxyIntent, userId);
-        }
+        return userSpace.mActiveServices.onServiceUnbind(proxyIntent, userId);
     }
 
     @Override
     public void onServiceDestroy(Intent proxyIntent, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.onServiceDestroy(proxyIntent, userId);
-        }
+        userSpace.mActiveServices.onServiceDestroy(proxyIntent, userId);
     }
 
     @Override
     public int stopService(Intent intent, String resolvedType, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.stopService(intent, resolvedType, userId);
-        }
+        return userSpace.mActiveServices.stopService(intent, resolvedType, userId);
     }
 
     @Override
     public Intent bindService(Intent service, IBinder binder, String resolvedType, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.bindService(service, binder, resolvedType, userId);
-        }
+        return userSpace.mActiveServices.bindService(service, binder, resolvedType, userId);
     }
 
     @Override
     public void unbindService(IBinder binder, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.unbindService(binder, userId);
-        }
+        userSpace.mActiveServices.unbindService(binder, userId);
     }
 
     @Override
     public void stopServiceToken(ComponentName className, IBinder token, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.stopServiceToken(className, token, userId);
-        }
+        userSpace.mActiveServices.stopServiceToken(className, token, userId);
     }
 
     @Override

@@ -41,7 +41,7 @@ public abstract class BlackManager<Service extends IInterface> {
             mServiceCreationFailed.set(false);
         }
 
-        if (mService != null && mService.asBinder().pingBinder() && mService.asBinder().isBinderAlive()) {
+        if (mService != null && mService.asBinder().isBinderAlive()) {
             return mService;
         }
 
