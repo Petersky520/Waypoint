@@ -1,7 +1,9 @@
 package top.niunaijun.blackbox.fake.service;
 
 import android.content.Context;
+import android.location.Location;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.IInterface;
 
 import top.niunaijun.blackbox.utils.Slog;
@@ -212,6 +214,43 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         }
     }
 
+    static Location toLocationForProvider(BLocation fakeLoc, Object[] args) {
+        Location sysLoc = fakeLoc.convert2SystemLocation();
+        if (args != null && args.length > 0 && args[0] instanceof String provider && isSupportedFakeProvider(provider)) {
+            sysLoc.setProvider(provider);
+        }
+        return sysLoc;
+    }
+
+    static boolean isSupportedFakeProvider(String provider) {
+        if (LocationManager.GPS_PROVIDER.equals(provider) || LocationManager.NETWORK_PROVIDER.equals(provider)) {
+            return true;
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LocationManager.FUSED_PROVIDER.equals(provider);
+    }
+
+    static Object deliverCurrentLocation(Method method, Object[] args, Location sysLoc) {
+        if (method != null && Location.class.isAssignableFrom(method.getReturnType())) {
+            return sysLoc;
+        }
+        if (args != null) {
+            for (Object arg : args) {
+                if (arg == null) continue;
+                try {
+                    Method onLocation = arg.getClass().getMethod("onLocation", Location.class);
+                    onLocation.setAccessible(true);
+                    onLocation.invoke(arg, sysLoc);
+                    return null;
+                } catch (NoSuchMethodException ignored) {
+                    // Not an ILocationCallback argument.
+                } catch (Throwable t) {
+                    Slog.w(TAG, "deliverCurrentLocation callback failed", t);
+                }
+            }
+        }
+        return null;
+    }
+
     @ProxyMethod("getLastLocation")
     public static class GetLastLocation extends MethodHook {
 
@@ -223,7 +262,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
                 BLocation fakeLoc = BLocationManager.get().getLocation(userId, pkg);
                 Slog.i(TAG, "getLastLocation FAKED pkg=" + pkg + " userId=" + userId + " -> " + fakeLoc);
                 if (fakeLoc != null) {
-                    return fakeLoc.convert2SystemLocation();
+                    return toLocationForProvider(fakeLoc, args);
                 }
                 Slog.w(TAG, "getLastLocation: fake enabled but location is null, returning real");
                 return method.invoke(who, args);
@@ -252,7 +291,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
                 BLocation fakeLoc = BLocationManager.get().getLocation(userId, pkg);
                 Slog.i(TAG, "getLastKnownLocation FAKED pkg=" + pkg + " userId=" + userId + " -> " + fakeLoc);
                 if (fakeLoc != null) {
-                    return fakeLoc.convert2SystemLocation();
+                    return toLocationForProvider(fakeLoc, args);
                 }
                 Slog.w(TAG, "getLastKnownLocation: fake enabled but location is null, returning real");
                 return method.invoke(who, args);
@@ -377,10 +416,27 @@ public class ILocationManagerProxy extends BinderInvocationStub {
                 BLocation fakeLoc = BLocationManager.get().getLocation(userId, pkg);
                 Slog.i(TAG, "getCurrentLocation FAKED pkg=" + pkg + " userId=" + userId + " -> " + fakeLoc);
                 if (fakeLoc != null) {
-                    return fakeLoc.convert2SystemLocation();
+                    return deliverCurrentLocation(method, args, toLocationForProvider(fakeLoc, args));
                 }
             }
             Slog.v(TAG, "getCurrentLocation PASS-THROUGH pkg=" + pkg + " userId=" + userId);
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("flush")
+    public static class Flush extends MethodHook {
+
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (BLocationManager.isFakeLocationEnable() && args != null && args.length >= 2 && args[0] instanceof IInterface && args[1] instanceof Integer) {
+                try {
+                    Method onFlush = args[0].getClass().getMethod("onFlushComplete", int.class);
+                    onFlush.setAccessible(true);
+                    onFlush.invoke(args[0], args[1]);
+                } catch (Throwable ignored) {}
+                return null;
+            }
             return method.invoke(who, args);
         }
     }
@@ -423,14 +479,14 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Object providerProperties = method.invoke(who, args);
-            if (BLocationManager.isFakeLocationEnable()) {
+            if (providerProperties != null && BLocationManager.isFakeLocationEnable()) {
                 Slog.v(TAG, "getProviderProperties: modifying requirements (no network/cell)");
                 BRProviderProperties.get(providerProperties)._set_mHasNetworkRequirement(false);
                 if (BLocationManager.get().getCell(BActivityThread.getUserId(), BActivityThread.getAppPackageName()) == null) {
                     BRProviderProperties.get(providerProperties)._set_mHasCellRequirement(false);
                 }
             }
-            return method.invoke(who, args);
+            return providerProperties;
         }
     }
 
@@ -462,6 +518,10 @@ public class ILocationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Slog.v(TAG, "getAllProviders: returning [GPS, NETWORK, FUSED]");
+                return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.FUSED_PROVIDER);
+            }
             Slog.v(TAG, "getAllProviders: returning [GPS, NETWORK]");
             return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER);
         }
@@ -472,8 +532,10 @@ public class ILocationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            String provider = (String) args[0];
-            boolean result = Objects.equals(provider, LocationManager.GPS_PROVIDER);
+            String provider = args != null && args.length > 0 && args[0] instanceof String ? (String) args[0] : null;
+            boolean result = BLocationManager.isFakeLocationEnable()
+                    ? isSupportedFakeProvider(provider)
+                    : Objects.equals(provider, LocationManager.GPS_PROVIDER);
             Slog.v(TAG, "isProviderEnabledForUser provider=" + provider + " -> " + result);
             return result;
         }

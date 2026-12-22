@@ -46,8 +46,9 @@ public final class MockService extends Service {
     private boolean paused, sandbox, rootMode, rootGrantedMockOp, stopped;
     private final List<String> installedProviders = new ArrayList<>(3);
     List<String> activeProviders() { return List.copyOf(installedProviders); }
+    private final Object sampleLock = new Object();
     private RunningSession running;
-    private long origin, pausedAt;
+    private long origin, pausedAt, lastSampleTime;
     private final Runnable tick = this::update;
 
     private RootController rootController() {
@@ -69,6 +70,15 @@ public final class MockService extends Service {
     }
 
     static String state() { return status; }
+
+    /** Advances the active route snapshot on demand so background Handler throttling cannot stale sandbox frames. */
+    static String snapshot() {
+        MockService current = instance;
+        if (current != null && current.sandbox && current.track != null) {
+            current.refreshSandboxSnapshotIfStale();
+        }
+        return status;
+    }
 
     // Called on the UI thread, which also serializes service lifecycle callbacks.
     static void control(Context context, String command, String json) {
@@ -99,6 +109,8 @@ public final class MockService extends Service {
             return START_NOT_STICKY;
         }
         if (track != null || rootMode) return START_NOT_STICKY;
+        instance = this;
+        stopped = false;
         try {
             startForeground(ID, notification("正在准备模拟定位"));
             plan = new JSONObject(intent.getStringExtra("plan"));
@@ -230,8 +242,47 @@ public final class MockService extends Service {
     }
 
     private boolean arrived;
+
+    private void refreshSandboxSnapshotIfStale() {
+        long now = SystemClock.elapsedRealtime();
+        synchronized (sampleLock) {
+            if (stopped || !sandbox || track == null || running == null) return;
+            if (now - lastSampleTime < 250) return;
+            buildAndPublishSnapshot(now, false);
+        }
+    }
+
     private void update() {
-        long elapsed = (paused ? pausedAt : SystemClock.elapsedRealtime()) - origin;
+        try {
+            long now = SystemClock.elapsedRealtime();
+            Location loc;
+            boolean newlyArrived;
+            synchronized (sampleLock) {
+                if (stopped || track == null || running == null) return;
+                boolean wasArrived = arrived;
+                loc = buildAndPublishSnapshot(now, true);
+                newlyArrived = !wasArrived && arrived;
+            }
+            if (!sandbox) {
+                if (!rootGrantedMockOp && !MainActivity.authorized(this)) throw new SecurityException();
+                for (String provider : installedProviders) {
+                    Location target = GPS.equals(provider) ? loc : new Location(loc);
+                    if (!GPS.equals(provider)) target.setProvider(provider);
+                    manager.setTestProviderLocation(provider, target);
+                }
+            }
+            if (newlyArrived) {
+                refreshNotification(true);
+            }
+            handler.removeCallbacks(tick);
+            handler.postDelayed(tick, 1000);
+        } catch (RuntimeException ex) {
+            finish(rootMode ? "Root 模拟已中断，请检查 Root 授权与定位服务" : "模拟已中断，请检查开发者选项中的模拟位置授权");
+        }
+    }
+
+    private Location buildAndPublishSnapshot(long now, boolean notifyArrival) {
+        long elapsed = (paused ? pausedAt : now) - origin;
         RunningSession.Sample fix = running.sample(elapsed, paused);
         Location loc = new Location(GPS);
         loc.setLatitude(fix.point().lat());
@@ -242,32 +293,27 @@ public final class MockService extends Service {
         loc.setTime(System.currentTimeMillis());
         loc.setElapsedRealtimeNanos(Math.max(1L, SystemClock.elapsedRealtimeNanos()));
         try {
-            if (!sandbox) {
-                if (!rootGrantedMockOp && !MainActivity.authorized(this)) throw new SecurityException();
-                for (String provider : installedProviders) {
-                    Location target = GPS.equals(provider) ? loc : new Location(loc);
-                    if (!GPS.equals(provider)) target.setProvider(provider);
-                    manager.setTestProviderLocation(provider, target);
-                }
-            }
             status = new JSONObject().put("plan", plan).put("mode", sandbox ? "sandbox" : rootMode ? "root" : "system")
                 .put("paused", paused)
                 .put("arrived", fix.arrived()).put("elapsed", fix.elapsed())
                 .put("steps", fix.steps()).put("cadence", fix.cadence()).put("accuracy", loc.getAccuracy())
                 .put("lap", fix.lap()).put("loops", track.loops).put("infinite", track.infinite)
                 .put("lapDistance", fix.lapDistance()).put("lapLength", track.lapLength)
-                .put("sampleTime", SystemClock.elapsedRealtime())
+                .put("sampleTime", now)
                 .put("speedMps", loc.getSpeed()).put("bearing", loc.getBearing())
                 .put("lat", loc.getLatitude()).put("lon", loc.getLongitude())
                 .put("distance", fix.meters()).put("length", track.length).toString();
-            if (fix.arrived() && !arrived) {
-                arrived = true;
-                refreshNotification(true);
-            }
-            handler.postDelayed(tick, 1000);
-        } catch (JSONException | RuntimeException ex) {
-            finish(rootMode ? "Root 模拟已中断，请检查 Root 授权与定位服务" : "模拟已中断，请检查开发者选项中的模拟位置授权");
+            lastSampleTime = now;
+        } catch (JSONException ex) {
+            throw new IllegalStateException(ex);
         }
+        if (fix.arrived() && !arrived) {
+            arrived = true;
+            if (!notifyArrival) {
+                handler.post(() -> { if (!stopped && track != null) refreshNotification(true); });
+            }
+        }
+        return loc;
     }
 
     private Notification notification(String text) {
@@ -296,10 +342,14 @@ public final class MockService extends Service {
     }
 
     private void finish(String error) {
-        stopped = true;
+        synchronized (sampleLock) {
+            stopped = true;
+            track = null;
+            running = null;
+            rootMode = false;
+        }
         cleanup();
-        track = null;
-        rootMode = false;
+        if (instance == this) instance = null;
         status = error.isEmpty() ? "{}" : "{\"error\":" + JSONObject.quote(error) + "}";
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();

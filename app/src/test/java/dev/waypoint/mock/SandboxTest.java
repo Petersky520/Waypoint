@@ -167,4 +167,37 @@ public class SandboxTest {
         assertThrows(SecurityException.class,()->provider.query(uri,null,null,null,null));
         controller.destroy();
     }
+
+    @Test public void sessionProviderAdvancesRouteEvenWhenMainHandlerStalls() throws Exception {
+        String json = "{\"points\":[[31.24,121.48],[31.25,121.48]],\"sandbox\":true,\"mode\":\"sandbox\",\"speed\":18,\"cadence\":160,\"loops\":2,\"infinite\":false,\"jitter\":true}";
+        var controller = Robolectric.buildService(MockService.class, new Intent().putExtra("plan", json))
+            .create().startCommand(0, 1);
+        try {
+            Uri uri = MockService.session();
+            assertNotNull(uri);
+            JSONObject initial = new JSONObject(MockService.state());
+            long t0 = initial.getLong("sampleTime");
+            double d0 = initial.getDouble("distance");
+
+            // Simulate background OS throttling: clock jumps 15s without running MockService's Handler ticks.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(15));
+            SessionProvider provider = new SessionProvider();
+            try (Cursor data = provider.query(uri, null, null, null, null)) {
+                assertTrue(data.moveToFirst());
+                JSONObject refreshed = new JSONObject(data.getString(0));
+                assertEquals(t0 + 15_000L, refreshed.getLong("sampleTime"));
+                assertTrue("Route must advance on SessionProvider query", refreshed.getDouble("distance") > d0 + 40);
+                assertTrue("Live coordinates must move along route", refreshed.getDouble("lat") > initial.getDouble("lat"));
+                assertTrue(refreshed.getInt("steps") > 0);
+            }
+
+            // Immediate stop followed by start must not deadlock waiting for onDestroy.
+            MockService.control(controller.get(), "stop", "");
+            assertNull(MockService.session());
+            MockService.control(controller.get(), "start", json);
+            assertTrue(new JSONObject(MockService.state()).optBoolean("pending"));
+        } finally {
+            controller.destroy();
+        }
+    }
 }

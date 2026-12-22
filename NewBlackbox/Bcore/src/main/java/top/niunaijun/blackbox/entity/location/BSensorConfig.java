@@ -19,9 +19,11 @@ public class BSensorConfig implements Parcelable {
         this.accelAmplitude = 3.0f;
     }
 
+    public static final long LEASE_DURATION_MS = 30_000L;
+
     public BSensorConfig(boolean stepEnabled, float stepCadenceSpm,
                          boolean accelEnabled, float accelAmplitude) {
-        this.validUntilMs = android.os.SystemClock.elapsedRealtime() + 5000;
+        this.validUntilMs = android.os.SystemClock.elapsedRealtime() + LEASE_DURATION_MS;
         this.stepEnabled = stepEnabled;
         this.stepCadenceSpm = stepCadenceSpm;
         this.accelEnabled = accelEnabled;

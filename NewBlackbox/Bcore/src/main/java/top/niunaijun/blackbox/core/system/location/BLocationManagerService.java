@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
@@ -44,8 +45,8 @@ public class BLocationManagerService extends IBLocationManagerService.Stub imple
     private static final BLocationManagerService sService = new BLocationManagerService();
     private final SparseArray<HashMap<String, BLocationConfig>> mLocationConfigs = new SparseArray<>();
     private final BLocationConfig mGlobalConfig = new BLocationConfig();
-    private final Map<IBinder, LocationRecord> mLocationListeners = new HashMap<>();
-    private final Map<IBinder, LocationRecord> mGnssStatusListeners = new HashMap<>();
+    private final Map<IBinder, LocationRecord> mLocationListeners = new ConcurrentHashMap<>();
+    private final Map<IBinder, LocationRecord> mGnssStatusListeners = new ConcurrentHashMap<>();
     private final Executor mThreadPool = Executors.newCachedThreadPool();
     private final Executor mGnssThreadPool = Executors.newCachedThreadPool();
     private final Random mRandom = new Random();
@@ -443,54 +444,86 @@ public class BLocationManagerService extends IBLocationManagerService.Stub imple
     private void addTask(IBinder locationListener) {
         mThreadPool.execute(() -> {
             BLocation lastLocation = null;
-            long l = System.currentTimeMillis();
+            long lastDispatchedAt = 0;
             Slog.v(TAG, "addTask: listener thread started");
             while (locationListener.pingBinder()) {
-                IInterface iInterface = BRILocationListenerStub.get().asInterface(locationListener);
                 LocationRecord locationRecord = mLocationListeners.get(locationListener);
                 if (locationRecord == null) {
-                    Slog.v(TAG, "addTask: locationRecord is null, waiting...");
-                    try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
-                    continue;
+                    Slog.v(TAG, "addTask: listener unregistered, exiting");
+                    break;
+                }
+                IInterface iInterface = BRILocationListenerStub.get().asInterface(locationListener);
+                if (iInterface == null) {
+                    mLocationListeners.remove(locationListener);
+                    break;
                 }
                 BLocation location = getLocation(locationRecord.userId, locationRecord.packageName);
                 if (location == null) {
-                    try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
+                    try { Thread.sleep(1000); } catch (InterruptedException ignored) { break; }
                     continue;
                 }
-                if (location.equals(lastLocation) && (System.currentTimeMillis() - l) < 3000) {
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException ignored) {
-                    }
+                boolean same = sameCoordinates(location, lastLocation);
+                if (same && (System.currentTimeMillis() - lastDispatchedAt) < 3000) {
+                    try { Thread.sleep(500); } catch (InterruptedException ignored) { break; }
                     continue;
                 }
                 lastLocation = location;
-                l = System.currentTimeMillis();
+                lastDispatchedAt = System.currentTimeMillis();
                 Slog.v(TAG, "addTask: dispatching to listener pkg=" + locationRecord.packageName
                         + " lat=" + location.getLatitude() + " lng=" + location.getLongitude());
-                BlackBoxCore.get().getHandler().post(() -> {
-                    try {
-                        android.location.Location sysLoc = location.convert2SystemLocation();
-                        boolean dispatched = false;
-                        for (Method m : iInterface.getClass().getMethods()) {
-                            if ("onLocationChanged".equals(m.getName()) && m.getParameterCount() == 2) {
-                                m.invoke(iInterface, Collections.singletonList(sysLoc), null);
-                                dispatched = true;
-                                break;
-                            }
-                        }
-                        if (!dispatched) {
-                            BRILocationListener.get(iInterface).onLocationChanged(sysLoc);
-                        }
-                        Slog.v(TAG, "addTask: dispatched successfully");
-                    } catch (Exception e) {
-                        Slog.e(TAG, "addTask: dispatch failed", e);
+                if (!dispatchLocation(iInterface, location.convert2SystemLocation())) {
+                    if (!locationListener.pingBinder()) {
+                        mLocationListeners.remove(locationListener);
+                        break;
                     }
-                });
+                }
+                try { Thread.sleep(1000); } catch (InterruptedException ignored) { break; }
             }
-            Slog.v(TAG, "addTask: listener binder died, thread exiting");
+            mLocationListeners.remove(locationListener);
+            Slog.v(TAG, "addTask: listener thread exiting");
         });
+    }
+
+    public static boolean sameCoordinates(BLocation a, BLocation b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return Double.compare(a.getLatitude(), b.getLatitude()) == 0
+                && Double.compare(a.getLongitude(), b.getLongitude()) == 0
+                && Float.compare(a.getSpeed(), b.getSpeed()) == 0
+                && Float.compare(a.getBearing(), b.getBearing()) == 0;
+    }
+
+    public static boolean dispatchLocation(Object iInterface, android.location.Location sysLoc) {
+        if (iInterface == null || sysLoc == null) return false;
+        try {
+            for (Method m : iInterface.getClass().getMethods()) {
+                if ("onLocationChanged".equals(m.getName()) && m.getParameterCount() == 2) {
+                    m.setAccessible(true);
+                    m.invoke(iInterface, Collections.singletonList(sysLoc), null);
+                    return true;
+                }
+            }
+            for (Method m : iInterface.getClass().getMethods()) {
+                if ("onLocationChanged".equals(m.getName()) && m.getParameterCount() == 1) {
+                    Class<?> param = m.getParameterTypes()[0];
+                    if (List.class.isAssignableFrom(param)) {
+                        m.setAccessible(true);
+                        m.invoke(iInterface, Collections.singletonList(sysLoc));
+                        return true;
+                    }
+                    if (android.location.Location.class.isAssignableFrom(param)) {
+                        m.setAccessible(true);
+                        m.invoke(iInterface, sysLoc);
+                        return true;
+                    }
+                }
+            }
+            BRILocationListener.get(iInterface).onLocationChanged(sysLoc);
+            return true;
+        } catch (Throwable e) {
+            Slog.e(TAG, "addTask: dispatch failed", e);
+            return false;
+        }
     }
 
     private void addGnssTask(IBinder gnssListener) {
@@ -499,9 +532,8 @@ public class BLocationManagerService extends IBLocationManagerService.Stub imple
             while (gnssListener.pingBinder()) {
                 LocationRecord record = mGnssStatusListeners.get(gnssListener);
                 if (record == null) {
-                    Slog.v(TAG, "addGnssTask: record is null, waiting...");
-                    try { Thread.sleep(2000); } catch (InterruptedException ignored) {}
-                    continue;
+                    Slog.v(TAG, "addGnssTask: listener unregistered, exiting");
+                    break;
                 }
                 BLocationConfig config = resolveConfig(record.userId, record.packageName);
                 if (config.pattern == BLocationManager.CLOSE_MODE) {

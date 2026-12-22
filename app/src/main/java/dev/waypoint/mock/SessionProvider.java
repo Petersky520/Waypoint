@@ -13,7 +13,7 @@ public final class SessionProvider extends ContentProvider {
     @Override public Cursor query(Uri uri, String[] projection, String selection,
                                   String[] selectionArgs, String sortOrder) {
         if (!uri.equals(MockService.session())) throw new SecurityException("Session expired");
-        String snapshot = MockService.state();
+        String snapshot = MockService.snapshot();
         if (!uri.equals(MockService.session())) throw new SecurityException("Session expired");
         MatrixCursor result = new MatrixCursor(new String[]{"snapshot"});
         result.addRow(new String[]{snapshot});

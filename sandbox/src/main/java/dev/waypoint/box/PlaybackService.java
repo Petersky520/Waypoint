@@ -14,6 +14,7 @@ public final class PlaybackService extends Service {
     private Uri source;
     private int id;
     private boolean started;
+    private int consecutiveFailures;
     private final Runnable tick = this::update;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -46,11 +47,23 @@ public final class PlaybackService extends Service {
     private void update() {
         if (active == null) return;
         Frame frame;
-        try { frame = Frame.read(this, source); }
-        catch (Exception expired) { end("模拟已结束或授权失效，请从迹点重新打开沙盒"); return; }
+        try {
+            frame = Frame.read(this, source);
+        } catch (SecurityException expired) {
+            end("模拟已结束或授权失效，请从迹点重新打开沙盒");
+            return;
+        } catch (Exception transientError) {
+            if (!started || ++consecutiveFailures >= 5) {
+                end("模拟已结束或授权失效，请从迹点重新打开沙盒");
+                return;
+            }
+            Container.worker.postDelayed(tick, 1000);
+            return;
+        }
         try {
             if (!started) Container.reset(active);
             Container.apply(active, frame);
+            consecutiveFailures = 0;
             if (!started) {
                 if (!BlackBoxCore.get().launchApk(active,0)) {
                     end("找不到可启动的测试应用入口"); return;
@@ -58,13 +71,20 @@ public final class PlaybackService extends Service {
                 started = true;
             }
             Container.worker.postDelayed(tick,1000);
-        } catch (RuntimeException | LinkageError error) { end("沙盒同步失败，已断开"); }
+        } catch (RuntimeException | LinkageError error) {
+            if (!started || ++consecutiveFailures >= 5) {
+                end("沙盒同步失败，已断开");
+                return;
+            }
+            Container.worker.postDelayed(tick, 1000);
+        }
     }
 
     private void disconnect() {
         Container.worker.removeCallbacks(tick);
         source = null;
         started = false;
+        consecutiveFailures = 0;
         String old = active;
         active = null;
         if (old != null) Container.reset(old);
