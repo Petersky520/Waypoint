@@ -8,27 +8,65 @@ import android.location.LocationManager;
 import android.location.provider.ProviderProperties;
 import android.os.*;
 import android.net.Uri;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.*;
 
 public final class MockService extends Service {
     private static final String GPS = LocationManager.GPS_PROVIDER;
+    private static final String NETWORK = LocationManager.NETWORK_PROVIDER;
     private static final String CHANNEL = "playback";
     private static final int ID = 7;
     private static volatile String status = "{}";
     private static volatile Uri session;
+    private static volatile RootController rootControllerOverride;
+    private static volatile Executor rootExecutorOverride;
     static Uri session() { return session; }
+
+    static void setRootHooksForTest(RootController controller, Executor executor) {
+        rootControllerOverride = controller;
+        rootExecutorOverride = executor;
+    }
 
     private static MockService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService rootPool = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "WaypointRoot");
+        t.setDaemon(true);
+        return t;
+    });
     private LocationManager manager;
     private Track track;
     private JSONObject plan;
-    private boolean installed, paused, sandbox;
+    private boolean paused, sandbox, rootMode, rootGrantedMockOp, stopped;
+    private final List<String> installedProviders = new ArrayList<>(3);
+    List<String> activeProviders() { return List.copyOf(installedProviders); }
     private RunningSession running;
     private long origin, pausedAt;
     private final Runnable tick = this::update;
+
+    private RootController rootController() {
+        RootController override = rootControllerOverride;
+        return override != null ? override : new RootController();
+    }
+
+    private Executor rootExecutor() {
+        Executor override = rootExecutorOverride;
+        return override != null ? override : rootPool;
+    }
+
+    static String resolveMode(JSONObject plan) {
+        String explicit = plan.optString("mode", "");
+        if ("root".equals(explicit) || plan.optBoolean("root", false)) return "root";
+        if ("sandbox".equals(explicit)) return "sandbox";
+        if ("system".equals(explicit)) return "system";
+        return plan.optBoolean("sandbox", false) ? "sandbox" : "system";
+    }
 
     static String state() { return status; }
 
@@ -38,9 +76,9 @@ public final class MockService extends Service {
             if ("start".equals(command) && instance == null) {
                 status = "{\"pending\":true}";
                 context.startForegroundService(new Intent(context, MockService.class).putExtra("plan", json));
-            } else if (instance != null && instance.track != null) {
+            } else if (instance != null) {
                 if ("stop".equals(command)) instance.finish("");
-                else if ("pause".equals(command)) instance.toggle();
+                else if ("pause".equals(command) && instance.track != null) instance.toggle();
             }
         } catch (RuntimeException ex) {
             status = "{\"error\":\"系统未允许启动，请回到前台再试\"}";
@@ -60,7 +98,7 @@ public final class MockService extends Service {
             finish("");
             return START_NOT_STICKY;
         }
-        if (track != null) return START_NOT_STICKY;
+        if (track != null || rootMode) return START_NOT_STICKY;
         try {
             startForeground(ID, notification("正在准备模拟定位"));
             plan = new JSONObject(intent.getStringExtra("plan"));
@@ -76,11 +114,19 @@ public final class MockService extends Service {
             boolean jitter = plan.optBoolean("jitter", false);
             if (!infinite && plan.has("loops") && plan.optDouble("loops") != loops)
                 throw new IllegalArgumentException("循环次数应为整数");
-            track = new Track(points, plan.getDouble("speed"), loops, infinite);
-            sandbox = plan.getBoolean("sandbox");
-            running = new RunningSession(track, plan.getInt("cadence"), jitter, new Random());
+            String mode = resolveMode(plan);
+            Track parsedTrack = new Track(points, plan.getDouble("speed"), loops, infinite);
+            RunningSession parsedRunning = new RunningSession(parsedTrack, plan.getInt("cadence"), jitter, new Random());
+            sandbox = "sandbox".equals(mode);
+            rootMode = "root".equals(mode);
+            if (rootMode) {
+                startRootSession(parsedTrack, parsedRunning);
+                return START_NOT_STICKY;
+            }
+            track = parsedTrack;
+            running = parsedRunning;
             if (sandbox) session = Uri.parse("content://dev.waypoint.mock.session/" + UUID.randomUUID());
-            else installProvider();
+            else installProviders(false);
             origin = SystemClock.elapsedRealtime();
             update();
             if (track != null) refreshNotification(arrived);
@@ -94,21 +140,83 @@ public final class MockService extends Service {
         return START_NOT_STICKY;
     }
 
+    private void startRootSession(Track parsedTrack, RunningSession parsedRunning) {
+        status = "{\"pending\":true}";
+        updateNotification("正在请求 Root 授权…");
+        RootController controller = rootController();
+        String pkg = getPackageName();
+        rootExecutor().execute(() -> {
+            RootController.Probe probe = controller.probe();
+            boolean grantedOp = probe.granted() && controller.grantMockLocation(pkg);
+            Runnable complete = () -> {
+                if (stopped || instance != this) {
+                    if (grantedOp) {
+                        rootExecutor().execute(() -> controller.revokeMockLocation(pkg));
+                    }
+                    return;
+                }
+                if (!probe.granted()) {
+                    finish(probe.message());
+                    return;
+                }
+                if (!grantedOp && !MainActivity.authorized(this)) {
+                    finish("Root 授权模拟位置失败，请检查 Root 管理器权限设置");
+                    return;
+                }
+                rootGrantedMockOp = grantedOp;
+                try {
+                    track = parsedTrack;
+                    running = parsedRunning;
+                    installProviders(true);
+                    origin = SystemClock.elapsedRealtime();
+                    update();
+                    if (track != null) refreshNotification(arrived);
+                } catch (SecurityException e) {
+                    finish("Root 模式下模拟位置授权未生效，请检查 Root 管理器设置");
+                } catch (RuntimeException e) {
+                    finish("无法启动 Root 模拟，请检查定位设置与系统环境");
+                }
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) complete.run();
+            else handler.post(complete);
+        });
+    }
+
     @SuppressWarnings("deprecation")
     @android.annotation.SuppressLint("WrongConstant") // Legacy Android uses Criteria's two matching int constants.
-    private void installProvider() {
-        if (!MainActivity.authorized(this)) throw new SecurityException();
+    private void installProvider(String provider, boolean clearExisting) {
+        if (clearExisting) {
+            try { manager.removeTestProvider(provider); }
+            catch (RuntimeException ignored) {}
+        }
         if (Build.VERSION.SDK_INT >= 31) {
-            manager.addTestProvider(GPS, new ProviderProperties.Builder()
-                .setHasSatelliteRequirement(true).setHasSpeedSupport(true).setHasBearingSupport(true)
+            ProviderProperties.Builder props = new ProviderProperties.Builder()
+                .setHasSpeedSupport(true).setHasBearingSupport(true)
                 .setPowerUsage(ProviderProperties.POWER_USAGE_HIGH)
-                .setAccuracy(ProviderProperties.ACCURACY_FINE).build());
+                .setAccuracy(ProviderProperties.ACCURACY_FINE);
+            if (GPS.equals(provider)) props.setHasSatelliteRequirement(true);
+            else if (NETWORK.equals(provider)) props.setHasNetworkRequirement(true);
+            manager.addTestProvider(provider, props.build());
         } else {
-            manager.addTestProvider(GPS, false, true, false, false, false, true, true,
+            boolean network = NETWORK.equals(provider);
+            boolean satellite = GPS.equals(provider);
+            manager.addTestProvider(provider, network, satellite, false, false, false, true, true,
                 android.location.Criteria.POWER_HIGH, android.location.Criteria.ACCURACY_FINE);
         }
-        installed = true;
-        manager.setTestProviderEnabled(GPS, true);
+        manager.setTestProviderEnabled(provider, true);
+        installedProviders.add(provider);
+    }
+
+    private void installProviders(boolean multiProvider) {
+        if (!rootGrantedMockOp && !MainActivity.authorized(this)) throw new SecurityException();
+        installProvider(GPS, multiProvider);
+        if (!multiProvider) return;
+        try { installProvider(NETWORK, true); }
+        catch (RuntimeException ignored) { /* Secondary provider is best-effort on OEM ROMs. */ }
+        if (Build.VERSION.SDK_INT >= 31) {
+            try { installProvider(LocationManager.FUSED_PROVIDER, true); }
+            catch (RuntimeException ignored) { /* Fused test provider is optional across ROMs. */ }
+        }
     }
 
     private void toggle() {
@@ -132,13 +240,18 @@ public final class MockService extends Service {
         loc.setSpeed(fix.speed());
         if (loc.getSpeed() > 0) loc.setBearing(fix.bearing());
         loc.setTime(System.currentTimeMillis());
-        loc.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+        loc.setElapsedRealtimeNanos(Math.max(1L, SystemClock.elapsedRealtimeNanos()));
         try {
             if (!sandbox) {
-                if (!MainActivity.authorized(this)) throw new SecurityException();
-                manager.setTestProviderLocation(GPS, loc);
+                if (!rootGrantedMockOp && !MainActivity.authorized(this)) throw new SecurityException();
+                for (String provider : installedProviders) {
+                    Location target = GPS.equals(provider) ? loc : new Location(loc);
+                    if (!GPS.equals(provider)) target.setProvider(provider);
+                    manager.setTestProviderLocation(provider, target);
+                }
             }
-            status = new JSONObject().put("plan", plan).put("paused", paused)
+            status = new JSONObject().put("plan", plan).put("mode", sandbox ? "sandbox" : rootMode ? "root" : "system")
+                .put("paused", paused)
                 .put("arrived", fix.arrived()).put("elapsed", fix.elapsed())
                 .put("steps", fix.steps()).put("cadence", fix.cadence()).put("accuracy", loc.getAccuracy())
                 .put("lap", fix.lap()).put("loops", track.loops).put("infinite", track.infinite)
@@ -153,7 +266,7 @@ public final class MockService extends Service {
             }
             handler.postDelayed(tick, 1000);
         } catch (JSONException | RuntimeException ex) {
-            finish("模拟已中断，请检查开发者选项中的模拟位置授权");
+            finish(rootMode ? "Root 模拟已中断，请检查 Root 授权与定位服务" : "模拟已中断，请检查开发者选项中的模拟位置授权");
         }
     }
 
@@ -162,10 +275,16 @@ public final class MockService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, MockService.class).setAction("stop"), flags);
+        String title = sandbox ? "迹点 · 沙盒模式" : rootMode ? "迹点 · Root 模式" : "迹点 · 系统定位";
         return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_pin)
-            .setContentTitle(sandbox ? "迹点 · 沙盒模式" : "迹点 · 系统定位").setContentText(text).setOngoing(true)
+            .setContentTitle(title).setContentText(text).setOngoing(true)
             .setContentIntent(open).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null, "停止模拟", stop).build()).build();
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private void updateNotification(String text) {
+        getSystemService(NotificationManager.class).notify(ID, notification(text));
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -173,12 +292,14 @@ public final class MockService extends Service {
         String text = done ? "已到达终点，保持模拟位置" : paused ? "已暂停，保持当前位置" :
             track.length == 0 ? "正在模拟固定位置" : track.infinite ? "正在无限循环回放路线" :
             track.loops > 1 ? "正在循环回放路线" : "正在回放路线";
-        getSystemService(NotificationManager.class).notify(ID, notification(text));
+        updateNotification(text);
     }
 
     private void finish(String error) {
+        stopped = true;
         cleanup();
         track = null;
+        rootMode = false;
         status = error.isEmpty() ? "{}" : "{\"error\":" + JSONObject.quote(error) + "}";
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -189,16 +310,24 @@ public final class MockService extends Service {
         Uri previous = session;
         session = null;
         if (previous != null) revokeUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if (installed) {
-            try { manager.removeTestProvider(GPS); }
+        for (String provider : installedProviders) {
+            try { manager.removeTestProvider(provider); }
             catch (RuntimeException ignored) { /* Authorization may have been revoked. */ }
-            installed = false;
+        }
+        installedProviders.clear();
+        if (rootGrantedMockOp) {
+            rootGrantedMockOp = false;
+            RootController controller = rootController();
+            String pkg = getPackageName();
+            rootExecutor().execute(() -> controller.revokeMockLocation(pkg));
         }
     }
 
     @Override public void onDestroy() {
-        if (track != null) status = "{}";
+        stopped = true;
+        if (track != null || rootMode) status = "{}";
         cleanup();
+        rootPool.shutdown();
         instance = null;
         super.onDestroy();
     }

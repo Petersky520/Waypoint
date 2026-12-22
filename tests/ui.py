@@ -118,7 +118,8 @@ with sync_playwright() as p:
     assert page.is_hidden('#locate')
     page.click('#stop')
     page.add_init_script('''window.Waypoint = {
-        state:()=> '{}',locate:id=>window.ticket=id,command:cmd=>window.sent=cmd
+        state:()=> '{}',locate:id=>window.ticket=id,command:(cmd,data)=>{window.sent=cmd;window.sentData=data},
+        checkRoot:id=>{window.rootCheck=id;window.onRootStatus(id,true,'Root 权限可用')}
     }''')
     page.reload()
     assert page.is_hidden('#overlay')
@@ -148,6 +149,13 @@ with sync_playwright() as p:
     page.click('#importApk')
     page.click('#content .entry:has-text("交给系统安装")')
     assert page.evaluate('window.sent')=='import'
+    page.click('#mode')
+    page.click('#content .entry[data-mode="root"]')
+    assert page.text_content('#mode span')=='Root 模式'
+    assert page.evaluate('window.rootCheck')>=1
+    page.click('#mode')
+    page.click('#content .entry[data-mode="sandbox"]')
+    assert page.text_content('#mode span')=='沙盒模式'
     page.click('#mode')
     page.click('#content .entry:has-text("管理 NewBlackbox 沙盒")')
     assert page.evaluate('window.sent')=='box'

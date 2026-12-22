@@ -1,6 +1,6 @@
 import {basemap,imageryCredits} from './basemap.js'
-import {createElement,Box,ChevronDown,Star,CircleHelp,Search,X,MapPin,Route,Copy,MousePointerClick,Undo2,Trash2,Gauge,Minus,Plus,Footprints,Play,Square,Layers,LocateFixed,Smartphone,Pause,Check,ArrowUpRight,PackagePlus,LoaderCircle,Satellite,LayoutGrid,Signpost,MapPinned,Nfc,Repeat,Infinity as InfinityIcon,Activity} from 'lucide'
-const icons={Box,ChevronDown,Star,CircleHelp,Search,X,MapPin,Route,Copy,MousePointerClick,Undo2,Trash2,Gauge,Minus,Plus,Footprints,Play,Square,Layers,LocateFixed,Smartphone,Pause,Check,ArrowUpRight,PackagePlus,LoaderCircle,Satellite,LayoutGrid,Signpost,MapPinned,Nfc,Repeat,InfinityIcon,Activity}
+import {createElement,Box,ChevronDown,Star,CircleHelp,Search,X,MapPin,Route,Copy,MousePointerClick,Undo2,Trash2,Gauge,Minus,Plus,Footprints,Play,Square,Layers,LocateFixed,Smartphone,Terminal,Pause,Check,ArrowUpRight,PackagePlus,LoaderCircle,Satellite,LayoutGrid,Signpost,MapPinned,Nfc,Repeat,Infinity as InfinityIcon,Activity} from 'lucide'
+const icons={Box,ChevronDown,Star,CircleHelp,Search,X,MapPin,Route,Copy,MousePointerClick,Undo2,Trash2,Gauge,Minus,Plus,Footprints,Play,Square,Layers,LocateFixed,Smartphone,Terminal,Pause,Check,ArrowUpRight,PackagePlus,LoaderCircle,Satellite,LayoutGrid,Signpost,MapPinned,Nfc,Repeat,InfinityIcon,Activity}
 const $ = s => document.querySelector(s)
 const icon = name => createElement(icons[name])
 document.querySelectorAll('[data-icon]').forEach(el=>el.replaceWith(icon(el.dataset.icon)))
@@ -17,7 +17,17 @@ const read = (key,def) => {
 const store = (key,value) => {
   try {localStorage.setItem(key,JSON.stringify(value))} catch {toast('本地存储空间不足，无法保存')}
 }
-let sandbox=true, route=false, live=null, pending=false
+let mode='sandbox', route=false, live=null, pending=false, rootCheckId=0
+const isSandbox = () => mode==='sandbox'
+const modeMeta={
+  sandbox:{label:'沙盒模式',icon:'Box',scope:'沙盒模拟 · 支持 NewBlackbox 容器',detail:'在迹点内预演，或用 NewBlackbox 启动导入的测试应用。'},
+  system:{label:'系统模式',icon:'Smartphone',scope:'模拟系统 GPS · 步频仅在迹点内生效',detail:'需要开发者授权，影响使用系统 GPS 的应用。步频仅供应用内测试。'},
+  root:{label:'Root 模式',icon:'Terminal',scope:'Root 全局模拟 · GPS/网络/融合定位 · 停止后自动恢复',detail:'通过 Magisk / KernelSU / SukiSU 自动授予模拟定位并注入 GPS/网络/融合定位，无需手动配置开发者选项。'}
+}
+window.onRootStatus=(id,granted,message)=>{
+  if(id!==rootCheckId) return
+  toast(message||(granted?'Root 权限可用':'未检测到 Root 权限'))
+}
 let selection=read('selection',places[0]), path=read('path',[]), favorites=read('favorites',[])
 let routeName=read('routeName',''), follow=true, marker, layer
 const fmt = n => Number(n).toFixed(6)
@@ -300,10 +310,12 @@ for (const input of [$('#lat'),$('#lon')]) {
 function render() {
   cancelReading()
   locationButton()
-  $('#mode span').textContent=sandbox?'沙盒模式':'系统模式'
-  $('#mode svg').replaceWith(icon(sandbox?'Box':'Smartphone'))
-  $('#mode').classList.toggle('system',!sandbox)
-  $('#scope').textContent=sandbox?'沙盒模拟 · 支持 NewBlackbox 容器':'模拟系统 GPS · 步频仅在迹点内生效'
+  const current=modeMeta[mode]||modeMeta.sandbox
+  $('#mode span').textContent=current.label
+  $('#mode svg').replaceWith(icon(current.icon))
+  $('#mode').classList.toggle('system',mode==='system')
+  $('#mode').classList.toggle('root',mode==='root')
+  $('#scope').textContent=current.scope
   $('#fixed').classList.toggle('active',!route)
   $('#route').classList.toggle('active',route)
   $('#fixedFields').hidden=route
@@ -498,8 +510,8 @@ const tutorialSteps=[
     heading:'选择适合你的模拟模式',
     items:[
       ['沙盒模式（推荐）','无需 Root 或开发者选项，直接把应用导入内置 NewBlackbox 沙盒运行，独立同步定位、步频与 NFC，不影响手机原应用。'],
-      ['系统模式','需先在手机「开发者选项 → 选择模拟位置信息应用」中勾选迹点，开启后对系统 GPS 应用生效。'],
-      ['随时切换','点击顶部模式按钮可切换模式、管理沙盒或浏览本机应用。']
+      ['Root 模式','已 Root 手机（Magisk / KernelSU / SukiSU）可一键自动授权并注入 GPS、网络与融合定位，无需手动配置开发者选项，停止后自动恢复。'],
+      ['系统模式','未 Root 时可在「开发者选项 → 选择模拟位置信息应用」中勾选迹点，对系统 GPS 应用生效。']
     ]
   },
   {
@@ -603,7 +615,7 @@ function tutorial(index=0) {
   box.append(wrap)
 }
 function guidance() {
-  const box=modal('使用指南','<button type="button" id="replayTutorial" class="tutorial-replay">重新查看新手教程</button><p><b>地图图层</b><br>点击地图右上角的图层按钮，可切换简洁地图、标准街道图和卫星地图。卫星影像来自 Esri，并非实时画面。</p><p><b>本机应用</b><br>点击顶部四格图标查看当前用户资料中的应用。列表仅在手机上读取。普通启动不会授予沙盒数据，支持的应用需要你确认才会接收本次模拟。</p><p><b>本机定位</b><br>点击地图左下方按钮，允许使用期间访问位置。定点模式会填入当前坐标，路线模式会追加一个点。定位只读取一次，再次点击可取消。模拟期间请先停止模拟。</p><p><b>导入 APK</b><br>点击顶部的安装包图标，选择「导入 NewBlackbox 沙盒」或「交给系统安装」。</p><p><b>定点与路线</b><br>点击地图或搜索纬度、经度。切换路线后依次添加途经点，可选 km/h、m/s 或分/km（小数分钟）。设置循环次数或开启无限循环，多圈路线会从末点连回起点。拟真跑步会让速度、步频和路线轻微抖动，定点时只改变步频。步频设为 0 可关闭计步，暂停和到达后停止计步。</p><p><b>沙盒模式</b><br>沙盒和测试表已内置。开始模拟后点「启动沙盒测试应用 → 打开 NewBlackbox 沙盒」，在容器内导入并启动可信测试包。仅影响容器内的兼容副本，不改系统计步。</p><p><b>NFC 模拟</b><br>在模式菜单或「启动沙盒测试应用」中打开「NFC 模拟」，可贴近读取实体 NFC 标签或手动输入链接，直接向 NewBlackbox 沙盒内应用发送模拟 NFC Intent（不发射射频信号）。</p><p><b>系统模式</b><br>连续点击系统版本号 7 次启用开发者选项，找到「选择模拟位置信息应用」，选择迹点，并打开手机定位。仅在授权测试设备使用，结束后点击停止。</p><p>收藏保存在本机。在线地图请求会包含浏览区域，地名搜索使用系统地理编码服务。</p>')
+  const box=modal('使用指南','<button type="button" id="replayTutorial" class="tutorial-replay">重新查看新手教程</button><p><b>地图图层</b><br>点击地图右上角的图层按钮，可切换简洁地图、标准街道图和卫星地图。卫星影像来自 Esri，并非实时画面。</p><p><b>本机应用</b><br>点击顶部四格图标查看当前用户资料中的应用。列表仅在手机上读取。普通启动不会授予沙盒数据，支持的应用需要你确认才会接收本次模拟。</p><p><b>本机定位</b><br>点击地图左下方按钮，允许使用期间访问位置。定点模式会填入当前坐标，路线模式会追加一个点。定位只读取一次，再次点击可取消。模拟期间请先停止模拟。</p><p><b>导入 APK</b><br>点击顶部的安装包图标，选择「导入 NewBlackbox 沙盒」或「交给系统安装」。</p><p><b>定点与路线</b><br>点击地图或搜索纬度、经度。切换路线后依次添加途经点，可选 km/h、m/s 或分/km（小数分钟）。设置循环次数或开启无限循环，多圈路线会从末点连回起点。拟真跑步会让速度、步频和路线轻微抖动，定点时只改变步频。步频设为 0 可关闭计步，暂停和到达后停止计步。</p><p><b>沙盒模式</b><br>沙盒和测试表已内置。开始模拟后点「启动沙盒测试应用 → 打开 NewBlackbox 沙盒」，在容器内导入并启动可信测试包。仅影响容器内的兼容副本，不改系统计步。</p><p><b>NFC 模拟</b><br>在模式菜单或「启动沙盒测试应用」中打开「NFC 模拟」，可贴近读取实体 NFC 标签或手动输入链接，直接向 NewBlackbox 沙盒内应用发送模拟 NFC Intent（不发射射频信号）。</p><p><b>Root 模式</b><br>适用于已获取 Root 权限的设备（Magisk / KernelSU / SukiSU）。启动模拟时自动通过 Root 授予模拟位置权限并同步注入 GPS、网络与融合定位，无需手动在开发者选项中设置；停止模拟后自动恢复系统模拟位置授权。</p><p><b>系统模式</b><br>连续点击系统版本号 7 次启用开发者选项，找到「选择模拟位置信息应用」，选择迹点，并打开手机定位。仅在授权测试设备使用，结束后点击停止。</p><p>收藏保存在本机。在线地图请求会包含浏览区域，地名搜索使用系统地理编码服务。</p>')
   $('#replayTutorial').onclick=()=>tutorial(0)
   if(native) {
     box.append(entry('手机隔离空间','前往系统安全设置，查找私密空间','Box',()=>native.command('security','')))
@@ -631,12 +643,15 @@ function openNfc() {
 $('#mode').onclick=()=>{
   if(live||pending) return toast('请先停止当前模拟')
   const box=modal('模拟模式')
-  for(const option of [true,false]) {
-    const btn=entry(option?'沙盒模式':'系统模式',option?'在迹点内预演，或用 NewBlackbox 启动导入的测试应用。':'需要开发者授权，影响使用系统 GPS 的应用。步频仅供应用内测试。',option?'Box':'Smartphone',()=>{
-      if(!option&&!native) return toast('请在 Android 版迹点中使用系统模式')
-      sandbox=option;close();render()
+  for(const id of ['sandbox','root','system']) {
+    const meta=modeMeta[id]
+    const btn=entry(meta.label,meta.detail,meta.icon,()=>{
+      if(id!=='sandbox'&&!native) return toast('请在 Android 版迹点中使用'+meta.label)
+      mode=id;close();render()
+      if(id==='root'&&native?.checkRoot) native.checkRoot(++rootCheckId)
     })
-    if(sandbox===option) {btn.classList.add('selected');btn.append(icon('Check'))}
+    btn.dataset.mode=id
+    if(mode===id) {btn.classList.add('selected');btn.append(icon('Check'))}
     box.append(btn)
   }
   box.append(entry('管理 NewBlackbox 沙盒','导入和管理测试应用，或试用内置测试表','PackagePlus',openBox))
@@ -674,7 +689,8 @@ function showState(s) {
   const first=!live
   live=s
   if(first) {
-    sandbox=s.plan.sandbox
+    mode=s.mode||s.plan.mode||(s.plan.root?'root':s.plan.sandbox?'sandbox':'system')
+    if(!modeMeta[mode]) mode='sandbox'
     route=s.plan.points.length>1
     if(route) path=s.plan.points
     else if(coords(selection.slice(1))!==coords(s.plan.points[0])) selection=['自定义位置',...s.plan.points[0]]
@@ -686,7 +702,7 @@ function showState(s) {
     $('#cadence').value=s.plan.cadence
     $('#panel').hidden=$('#search').hidden=true
     $('#live').hidden=false
-    $('#launch').hidden=!sandbox
+    $('#launch').hidden=!isSandbox()
     $('#liveSpeed').hidden=$('#traveled').hidden=$('#progress').hidden=!route
     follow=true
     render()
@@ -729,10 +745,10 @@ $('#start').onclick=()=>{
   if(route&&!validSpeed(speedKmh)) return toast('请输入 '+speedField.min+' 至 '+speedField.max+' '+units[speedUnit].label)
   if(route&&!infinite&&!validLoops(loops)) return toast('请输入 1 到 999 的整数圈数')
   if(!$('#cadence').value||!Number.isInteger(cadence)||cadence<0||cadence>300) return toast('请输入 0 到 300 的整数步频')
-  if(!sandbox&&!native.allowed()) return guidance()
+  if(mode==='system'&&!native.allowed()) return guidance()
   closeSearch()
   cancelReading()
-  const plan={points:points(),sandbox,speed:validSpeed(speedKmh)?speedKmh:5,speedUnit,cadence,
+  const plan={points:points(),sandbox:isSandbox(),root:mode==='root',mode,speed:validSpeed(speedKmh)?speedKmh:5,speedUnit,cadence,
     loops:route&&!infinite?loops:1,infinite:route&&infinite,jitter}
   if(native) {
     pending=true;previous=''

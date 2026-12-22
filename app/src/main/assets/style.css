@@ -15,6 +15,7 @@ strong{font-size:23px;letter-spacing:1px}
 header button{font-weight:500;padding:0 10px;color:#40535e;height:37px}
 #mode{margin-left:auto;padding:0 13px;background:var(--tint);color:#00766a;font-weight:600;margin-right:5px}
 #mode.system{color:#a25b1c;background:#fff1e1}
+#mode.root{color:#5b3cc4;background:#f1ecff}
 #mode svg:last-child{width:15px}
 main,#map{position:absolute;inset:var(--head) 0 0;overflow:hidden}
 #map{inset:0;z-index:0;background:#e6edef}

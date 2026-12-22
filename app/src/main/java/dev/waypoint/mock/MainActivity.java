@@ -155,6 +155,17 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public boolean allowed() { return authorized(MainActivity.this); }
+        @JavascriptInterface public void checkRoot(int id) {
+            searches.submit(() -> {
+                RootController.Probe probe = new RootController().probe();
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) {
+                        web.evaluateJavascript("window.onRootStatus && window.onRootStatus(" + id + ","
+                            + probe.granted() + "," + JSONObject.quote(probe.message()) + ")", null);
+                    }
+                });
+            });
+        }
         @JavascriptInterface public String state() { return MockService.state(); }
         @JavascriptInterface public void command(String action, String data) {
             if (data.length() > 65536) return;
