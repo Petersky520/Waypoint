@@ -12,10 +12,17 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.Log;
 
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import top.niunaijun.blackbox.BlackBoxCore;
@@ -33,37 +40,140 @@ import top.niunaijun.blackbox.proxy.record.ProxyServiceRecord;
 public class ActiveServices {
     public static final String TAG = "ActiveServices";
 
+    private static final Executor DEFAULT_START_EXECUTOR = createDefaultStartExecutor();
+
     private final Map<Intent.FilterComparison, RunningServiceRecord> mRunningServiceRecords = new HashMap<>();
     private final Map<IBinder, RunningServiceRecord> mRunningTokens = new HashMap<>();
     private final Map<IBinder, ConnectedServiceRecord> mConnectedServices = new HashMap<>();
+    private final Map<String, SerialQueue> mProcessQueues = new HashMap<>();
+    private final Executor mStartExecutor;
 
-    public void startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
+    public ActiveServices() {
+        this(DEFAULT_START_EXECUTOR);
+    }
+
+    ActiveServices(Executor startExecutor) {
+        mStartExecutor = startExecutor != null ? startExecutor : DEFAULT_START_EXECUTOR;
+    }
+
+    private static Executor createDefaultStartExecutor() {
+        AtomicInteger threadId = new AtomicInteger(1);
+        ThreadFactory factory = runnable -> {
+            Thread thread = new Thread(runnable, "BlackServiceStart-" + threadId.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        };
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                4,
+                8,
+                30L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                factory
+        );
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
+    public ComponentName startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
         ResolveInfo resolveInfo = resolveService(intent, resolvedType, userId);
-        if (resolveInfo == null)
-            return;
+        if (resolveInfo == null || resolveInfo.serviceInfo == null)
+            return null;
 
-        ServiceInfo serviceInfo = resolveInfo.serviceInfo;
-        ProcessRecord processRecord = BProcessManagerService.get().startProcessLocked(serviceInfo.packageName, serviceInfo.processName, userId, -1, Binder.getCallingPid());
-        if (processRecord == null) {
-            throw new RuntimeException("Unable to create " + serviceInfo.name);
-        }
-        RunningServiceRecord runningServiceRecord;
+        final ServiceInfo serviceInfo = resolveInfo.serviceInfo;
+        final int callingPid = Binder.getCallingPid();
+        final RunningServiceRecord runningServiceRecord;
         synchronized (mRunningServiceRecords) {
             runningServiceRecord = getOrCreateRunningServiceRecord(intent);
             runningServiceRecord.mServiceInfo = serviceInfo;
             runningServiceRecord.getAndIncrementStartId();
         }
-        final Intent stubServiceIntent = createStubServiceIntent(intent, serviceInfo, processRecord, runningServiceRecord);
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
+        // Never block :black Binder threads waiting on child-process boot (startProcessLocked).
+        // Serialize starts per target process so bursts to one unbooted process (e.g. :push)
+        // occupy at most one worker thread while other processes (e.g. mini-program :lite) boot in parallel.
+        String queueKey = userId + ":" + serviceInfo.packageName + ":" + serviceInfo.processName;
+        enqueueForProcess(queueKey, () -> {
+            try {
+                ProcessRecord processRecord = findProcessRecord(serviceInfo.packageName, serviceInfo.processName, userId);
+                if (processRecord == null || processRecord.bActivityThread == null) {
+                    processRecord = startProcess(serviceInfo.packageName, serviceInfo.processName, userId, callingPid);
+                }
+                if (processRecord == null) {
+                    Log.w(TAG, "Unable to create process for service " + serviceInfo.name);
+                    return;
+                }
+                Intent stubServiceIntent = createStubServiceIntent(intent, serviceInfo, processRecord, runningServiceRecord);
+                dispatchStubService(stubServiceIntent);
+            } catch (Throwable e) {
+                Log.w(TAG, "Async startService failed for " + serviceInfo.name, e);
+            }
+        });
+        return new ComponentName(serviceInfo.packageName, serviceInfo.name);
+    }
+
+    private void enqueueForProcess(String queueKey, Runnable task) {
+        SerialQueue queue;
+        synchronized (mProcessQueues) {
+            queue = mProcessQueues.get(queueKey);
+            if (queue == null) {
+                queue = new SerialQueue(queueKey);
+                mProcessQueues.put(queueKey, queue);
+            }
+            queue.enqueueLocked(task);
+        }
+    }
+
+    private final class SerialQueue {
+        private final String mKey;
+        private final Queue<Runnable> mTasks = new ArrayDeque<>();
+        private boolean mRunning;
+
+        SerialQueue(String key) {
+            mKey = key;
+        }
+
+        void enqueueLocked(Runnable task) {
+            mTasks.add(task);
+            if (!mRunning) {
+                mRunning = true;
+                mStartExecutor.execute(this::drain);
+            }
+        }
+
+        private void drain() {
+            while (true) {
+                Runnable next;
+                synchronized (mProcessQueues) {
+                    next = mTasks.poll();
+                    if (next == null) {
+                        mRunning = false;
+                        mProcessQueues.remove(mKey, this);
+                        return;
+                    }
+                }
                 try {
-                    BlackBoxCore.getContext().startService(stubServiceIntent);
-                } catch (Throwable e) {
-                    e.printStackTrace();
+                    next.run();
+                } catch (Throwable t) {
+                    Log.w(TAG, "SerialQueue task error for " + mKey, t);
                 }
             }
-        }).start();
+        }
+    }
+
+    ProcessRecord findProcessRecord(String packageName, String processName, int userId) {
+        return BProcessManagerService.get().findProcessRecord(packageName, processName, userId);
+    }
+
+    ProcessRecord startProcess(String packageName, String processName, int userId, int callingPid) {
+        return BProcessManagerService.get().startProcessLocked(packageName, processName, userId, -1, callingPid);
+    }
+
+    void dispatchStubService(Intent stubServiceIntent) {
+        try {
+            BlackBoxCore.getContext().startService(stubServiceIntent);
+        } catch (Throwable e) {
+            e.printStackTrace();
+        }
     }
 
     public int stopService(Intent intent, String resolvedType, int userId) {
@@ -207,7 +317,7 @@ public class ActiveServices {
         }
     }
 
-    private Intent createStubServiceIntent(Intent targetIntent, ServiceInfo serviceInfo, ProcessRecord processRecord, RunningServiceRecord runningServiceRecord) {
+    Intent createStubServiceIntent(Intent targetIntent, ServiceInfo serviceInfo, ProcessRecord processRecord, RunningServiceRecord runningServiceRecord) {
         Intent stub = new Intent();
         ComponentName stubComp = new ComponentName(BlackBoxCore.getHostPkg(), ProxyManifest.getProxyService(processRecord.bpid));
         stub.setComponent(stubComp);
@@ -240,8 +350,10 @@ public class ActiveServices {
                 BlackBoxCore.getContext().getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningServiceInfo> runningServices = manager.getRunningServices(Integer.MAX_VALUE);
         Map<Integer, ActivityManager.RunningServiceInfo> serviceInfoMap = new HashMap<>();
-        for (ActivityManager.RunningServiceInfo runningService : runningServices) {
-            serviceInfoMap.put(runningService.pid, runningService);
+        if (runningServices != null) {
+            for (ActivityManager.RunningServiceInfo runningService : runningServices) {
+                serviceInfoMap.put(runningService.pid, runningService);
+            }
         }
 
         RunningServiceInfo info = new RunningServiceInfo();
@@ -270,7 +382,7 @@ public class ActiveServices {
             return null;
         ProcessRecord processRecord =
                 BProcessManagerService.get().findProcessRecord(resolveInfo.serviceInfo.packageName, resolveInfo.serviceInfo.processName, userId);
-        if (processRecord == null)
+        if (processRecord == null || processRecord.bActivityThread == null)
             return null;
         try {
             return processRecord.bActivityThread.peekService(intent);
@@ -280,7 +392,7 @@ public class ActiveServices {
         return null;
     }
 
-    private ResolveInfo resolveService(Intent intent, String resolvedType, int userId) {
+    ResolveInfo resolveService(Intent intent, String resolvedType, int userId) {
         return BPackageManagerService.get().resolveService(intent, 0, resolvedType, userId);
     }
 

@@ -2,6 +2,7 @@ package top.niunaijun.blackbox.utils;
 
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.function.Predicate;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
@@ -19,6 +20,36 @@ public class MethodParameterUtils {
         return null;
     }
 
+    public static boolean shouldReplaceAppPkg(String value, String guestPkg, String hostPkg,
+                                              boolean blackProcess, boolean guestBound,
+                                              Predicate<String> installedLookup) {
+        if (value == null || value.isEmpty()) {
+            return false;
+        }
+        if (hostPkg != null && value.equals(hostPkg)) {
+            return false;
+        }
+        if (guestPkg != null && !guestPkg.isEmpty() && value.equals(guestPkg)) {
+            return true;
+        }
+        if (blackProcess && !guestBound) {
+            return false;
+        }
+        if ("android".equals(value)) {
+            return false;
+        }
+        return installedLookup != null && installedLookup.test(value);
+    }
+
+    private static boolean shouldReplaceAppPkg(String value) {
+        boolean blackProcess = BlackBoxCore.get().isBlackProcess();
+        boolean guestBound = BActivityThread.getAppConfig() != null;
+        String guestPkg = BActivityThread.getAppPackageName();
+        String hostPkg = BlackBoxCore.getHostPkg();
+        return shouldReplaceAppPkg(value, guestPkg, hostPkg, blackProcess, guestBound,
+                pkg -> BlackBoxCore.get().isInstalled(pkg, BlackBoxCore.getUserId()));
+    }
+
     public static String replaceFirstAppPkg(Object[] args) {
         if (args == null) {
             return null;
@@ -26,7 +57,7 @@ public class MethodParameterUtils {
         for (int i = 0; i < args.length; i++) {
             if (args[i] instanceof String) {
                 String value = (String) args[i];
-                if (BlackBoxCore.get().isInstalled(value, BlackBoxCore.getUserId())) {
+                if (shouldReplaceAppPkg(value)) {
                     args[i] = BlackBoxCore.getHostPkg();
                     return value;
                 }
@@ -44,7 +75,7 @@ public class MethodParameterUtils {
                 continue;
             if (args[i] instanceof String) {
                 String value = (String) args[i];
-                if (BlackBoxCore.get().isInstalled(value, BlackBoxCore.getUserId())) {
+                if (shouldReplaceAppPkg(value)) {
                     args[i] = BlackBoxCore.getHostPkg();
                 }
             }
@@ -78,7 +109,7 @@ public class MethodParameterUtils {
         int index = ArrayUtils.indexOfLast(args, String.class);
         if (index != -1) {
             String pkg = (String) args[index];
-            if (BlackBoxCore.get().isInstalled(pkg, BlackBoxCore.getUserId())) {
+            if (shouldReplaceAppPkg(pkg)) {
                 args[index] = BlackBoxCore.getHostPkg();
             }
             return pkg;
@@ -90,7 +121,7 @@ public class MethodParameterUtils {
         int index = ArrayUtils.indexOf(args, String.class, sequence);
         if (index != -1) {
             String pkg = (String) args[index];
-            if (BlackBoxCore.get().isInstalled(pkg, BlackBoxCore.getUserId())) {
+            if (shouldReplaceAppPkg(pkg)) {
                 args[index] = BlackBoxCore.getHostPkg();
             }
             return pkg;

@@ -476,7 +476,7 @@ public class ActivityStack {
         for (TaskRecord task : mTasks.values()) {
             for (ActivityRecord activity : task.activities) {
                 if (activity.userId == userId) {
-                    if (activity.finished) {
+                    if (activity.finished && activity.processRecord != null && activity.processRecord.bActivityThread != null) {
                         try {
                             activity.processRecord.bActivityThread.finishActivity(activity.token);
                         } catch (RemoteException ignored) {

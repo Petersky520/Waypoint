@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 
 import black.android.app.BRActivityThread;
@@ -85,7 +86,7 @@ public class BlackBoxCore extends ClientConfiguration {
     
     
     private ProcessType mProcessType;
-    private final Map<String, IBinder> mServices = new HashMap<>();
+    private final Map<String, IBinder> mServices = new ConcurrentHashMap<>();
     private Thread.UncaughtExceptionHandler mExceptionHandler;
     private ClientConfiguration mClientConfiguration;
     private final List<AppLifecycleCallback> mAppLifecycleCallbacks = new ArrayList<>();
@@ -93,7 +94,7 @@ public class BlackBoxCore extends ClientConfiguration {
     private final int mHostUid = Process.myUid();
     private final int mHostUserId = BRUserHandle.get().myUserId();
 
-    private boolean mServicesInitialized = false;
+    private volatile boolean mServicesInitialized = false;
     private long mLastServiceInitAttempt = 0;
     private static final long SERVICE_INIT_TIMEOUT_MS = 10000; 
     
@@ -307,6 +308,13 @@ public class BlackBoxCore extends ClientConfiguration {
     }
 
     public IBinder getService(String name) {
+        if (isBlackProcess()) {
+            IBinder binder = getServiceInternal(name);
+            if (binder != null) {
+                mServicesInitialized = true;
+            }
+            return binder;
+        }
         if (!areServicesAvailable()) {
             Slog.w(TAG, "Services not available, skipping service request: " + name);
             return null;

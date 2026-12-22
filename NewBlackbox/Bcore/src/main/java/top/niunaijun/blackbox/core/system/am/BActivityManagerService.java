@@ -49,8 +49,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public ComponentName startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
-        return null;
+        return userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
     }
 
     @Override
@@ -61,7 +60,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
                 BProcessManagerService.get().getUserIdByCallingPid(callingPid),
                 -1,
                 Binder.getCallingPid());
-        if (processRecord == null) {
+        if (processRecord == null || processRecord.bActivityThread == null) {
             throw new RuntimeException("Unable to create process " + providerInfo.name);
         }
         try {
@@ -78,7 +77,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
 
         for (ResolveInfo resolve : resolves) {
             ProcessRecord processRecord = BProcessManagerService.get().findProcessRecord(resolve.activityInfo.packageName, resolve.activityInfo.processName, userId);
-            if (processRecord == null) {
+            if (processRecord == null || processRecord.bActivityThread == null) {
                 continue;
             }
             try {
@@ -159,8 +158,10 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
                 BlackBoxCore.getContext().getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = manager.getRunningAppProcesses();
         Map<Integer, ActivityManager.RunningAppProcessInfo> runningProcessMap = new HashMap<>();
-        for (ActivityManager.RunningAppProcessInfo runningProcess : runningAppProcesses) {
-            runningProcessMap.put(runningProcess.pid, runningProcess);
+        if (runningAppProcesses != null) {
+            for (ActivityManager.RunningAppProcessInfo runningProcess : runningAppProcesses) {
+                runningProcessMap.put(runningProcess.pid, runningProcess);
+            }
         }
         List<ProcessRecord> packageProcessAsUser = BProcessManagerService.get().getPackageProcessAsUser(callerPackage, userId);
 
@@ -193,7 +194,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         mBroadcastManager.sendBroadcast(pendingResultData);
         for (ResolveInfo resolve : resolves) {
             ProcessRecord processRecord = BProcessManagerService.get().findProcessRecord(resolve.activityInfo.packageName, resolve.activityInfo.processName, userId);
-            if (processRecord != null) {
+            if (processRecord != null && processRecord.bActivityThread != null) {
                 ReceiverData data = new ReceiverData();
                 data.intent = intent;
                 data.activityInfo = resolve.activityInfo;
