@@ -74,7 +74,7 @@ abstract class HardwareServiceProxy extends BinderInvocationStub {
     }
 
     @Override
-    public final Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
         HardwareBinderSanitizer.sanitize(args);
         return super.invoke(proxy, method, args);
     }

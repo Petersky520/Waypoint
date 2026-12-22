@@ -203,7 +203,7 @@ public class ActivityStack {
         }
 
         if (singleTop && !clearTop) {
-            if (ComponentUtils.intentFilterEquals(topActivityRecord.intent, intent)) {
+            if (topActivityRecord != null && ComponentUtils.intentFilterEquals(topActivityRecord.intent, intent)) {
                 newIntentRecord = topActivityRecord;
             } else {
                 synchronized (mLaunchingActivities) {
@@ -218,7 +218,7 @@ public class ActivityStack {
         }
 
         if (activityInfo.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK && !clearTop) {
-            if (ComponentUtils.intentFilterEquals(topActivityRecord.intent, intent)) {
+            if (topActivityRecord != null && ComponentUtils.intentFilterEquals(topActivityRecord.intent, intent)) {
                 newIntentRecord = topActivityRecord;
             } else {
                 ActivityRecord record = findActivityRecordByComponentName(userId, ComponentUtils.toComponentName(activityInfo));
@@ -254,9 +254,9 @@ public class ActivityStack {
         
 
         if (newIntentRecord != null) {
-            
-            deliverNewIntentLocked(newIntentRecord, intent);
-            return 0;
+            if (deliverNewIntentLocked(newIntentRecord, intent)) {
+                return 0;
+            }
         } else if (ignore) {
             return 0;
         }
@@ -276,11 +276,17 @@ public class ActivityStack {
                 resolvedType, resultTo, resultWho, requestCode, flags, options, userId, topActivityRecord, activityInfo, launchModeFlags);
     }
 
-    private void deliverNewIntentLocked(ActivityRecord activityRecord, Intent intent) {
+    private boolean deliverNewIntentLocked(ActivityRecord activityRecord, Intent intent) {
+        if (activityRecord == null || activityRecord.processRecord == null
+                || activityRecord.processRecord.bActivityThread == null) {
+            return false;
+        }
         try {
             activityRecord.processRecord.bActivityThread.handleNewIntent(activityRecord.token, intent);
+            return true;
         } catch (RemoteException e) {
             e.printStackTrace();
+            return false;
         }
     }
 
@@ -331,14 +337,21 @@ public class ActivityStack {
     int realStartActivityLocked(IInterface appThread, Intent intent, String resolvedType,
                                 IBinder resultTo, String resultWho, int requestCode, int flags,
                                 Bundle options) {
+        if (flags < 0) {
+            flags = 0;
+        }
         flags &= ~(ActivityManagerCompat.START_FLAG_DEBUG
                 | ActivityManagerCompat.START_FLAG_NATIVE_DEBUGGING
                 | ActivityManagerCompat.START_FLAG_TRACK_ALLOCATION);
 
         if (BuildCompat.isQ()) {
             try {
-                return startWithTaskManager(appThread, intent, resolvedType, resultTo, resultWho,
+                int result = startWithTaskManager(appThread, intent, resolvedType, resultTo, resultWho,
                         requestCode, flags, options);
+                if (result >= 0 || requestCode >= 0) {
+                    return result;
+                }
+                Slog.w(TAG, "IActivityTaskManager.startActivity returned " + result + ", trying fallback");
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 Slog.w(TAG, "IActivityTaskManager.startActivity failed, trying IActivityManager", e);
             }
@@ -348,9 +361,14 @@ public class ActivityStack {
             if (service == null) {
                 throw new IllegalStateException("IActivityManager unavailable");
             }
-            return requireStartResult(BRIActivityManager.getWithException(service).startActivity(
+            int result = requireStartResult(BRIActivityManager.getWithException(service).startActivity(
                     appThread, BlackBoxCore.getHostPkg(), intent, resolvedType, resultTo, resultWho,
                     requestCode, flags, null, options));
+            if (result < 0 && requestCode < 0) {
+                Slog.w(TAG, "IActivityManager.startActivity returned " + result + ", using Context.startActivity");
+                return startActivityWithContextFallback(intent, options);
+            }
+            return result;
         } catch (RuntimeException | LinkageError e) {
             Slog.w(TAG, "IActivityManager.startActivity failed, using Context.startActivity", e);
             return startActivityWithContextFallback(intent, options);

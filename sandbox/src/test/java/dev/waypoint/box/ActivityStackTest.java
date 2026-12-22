@@ -153,6 +153,28 @@ public class ActivityStackTest {
         assertFallback(null);
     }
 
+    @Test public void negativeFlagsAreClampedAndFallBackWhenExternalStartFails() throws Exception {
+        Class<?> service = Class.forName("android.app.IActivityTaskManager");
+        List<Integer> seenFlags = new ArrayList<>();
+        stack.taskService = (IInterface) Proxy.newProxyInstance(service.getClassLoader(), new Class<?>[]{service},
+                (proxy, method, args) -> {
+                    seenFlags.add((Integer) args[args.length - 3]);
+                    return -97;
+                });
+        assertEquals(0, stack.realStartActivityLocked(null, intent, null, null, null, -1, -1, null));
+        assertEquals(List.of(0), seenFlags);
+        assertNotNull(shadowOf(application).getNextStartedActivityForResult());
+    }
+
+    @Test public void translucentOrientationExceptionWithNullParentDoesNotCrash() {
+        android.app.Activity activity = new android.app.Activity() {
+            @Override public void setRequestedOrientation(int requestedOrientation) {
+                throw new IllegalStateException("Only fullscreen opaque activities can request orientation");
+            }
+        };
+        ActivityManagerCompat.setActivityOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    }
+
     private int launch(Bundle bundle) {
         int flags = 0x40 | ActivityManagerCompat.START_FLAG_DEBUG
                 | ActivityManagerCompat.START_FLAG_NATIVE_DEBUGGING

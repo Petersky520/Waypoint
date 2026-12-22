@@ -75,24 +75,31 @@ public class ActivityManagerCompat {
 
 
     public static void setActivityOrientation(Activity activity, int orientation) {
+        if (activity == null) {
+            return;
+        }
         try {
             activity.setRequestedOrientation(orientation);
+        } catch (IllegalStateException translucentRestriction) {
+            // Android 8+ forbids requesting fixed orientation on translucent/floating activities
+            // (common on NFC/scheme trampoline activities); keep the activity running cleanly.
         } catch (Throwable e) {
-            e.printStackTrace();
-            
-            Activity parent =  BRActivity.get(activity).mParent();
-            while (true) {
-				Activity tmp = BRActivity.get(parent).mParent();
-				if (tmp != null) {
-					parent = tmp;
-				} else {
-					break;
-				}
-			}
-            IBinder token = BRActivity.get(parent).mToken();
             try {
-				BRIActivityManager.get(BRActivityManagerNative.get().getDefault()).setRequestedOrientation(token, orientation);
-            }catch (Throwable ex){
+                Activity target = activity;
+                while (true) {
+                    Activity parent = BRActivity.get(target).mParent();
+                    if (parent != null && parent != target) {
+                        target = parent;
+                    } else {
+                        break;
+                    }
+                }
+                IBinder token = BRActivity.get(target).mToken();
+                if (token != null) {
+                    BRIActivityManager.get(BRActivityManagerNative.get().getDefault())
+                            .setRequestedOrientation(token, orientation);
+                }
+            } catch (Throwable ex) {
                 ex.printStackTrace();
             }
         }

@@ -336,7 +336,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     public void startActivity(Intent intent, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
         synchronized (userSpace.mStack) {
-            userSpace.mStack.startActivityLocked(userId, intent, null, null, null, -1, -1, null);
+            userSpace.mStack.startActivityLocked(userId, intent, null, null, null, -1, 0, null);
         }
     }
 

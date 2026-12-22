@@ -109,10 +109,15 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         ActivityInfo info = BRActivity.get(activity).mActivityInfo();
         ContextCompat.fix(activity);
         ActivityCompat.fix(activity);
-        if (info.theme != 0) {
-            activity.getTheme().applyStyle(info.theme, true);
+        if (info != null) {
+            if (info.theme != 0) {
+                try {
+                    activity.getTheme().applyStyle(info.theme, true);
+                } catch (Throwable ignored) {
+                }
+            }
+            ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
         }
-        ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
     }
 
     @Override

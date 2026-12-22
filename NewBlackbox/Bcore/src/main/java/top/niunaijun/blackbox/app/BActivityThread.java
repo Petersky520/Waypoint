@@ -1047,25 +1047,49 @@ public class BActivityThread extends IBActivityThread.Stub {
     @Override
     public void handleNewIntent(final IBinder token, final Intent intent) {
         mH.post(() -> {
-            Intent newIntent;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-                newIntent = BRReferrerIntent.get()._new(intent, BlackBoxCore.getHostPkg());
-            } else {
-                newIntent = intent;
-            }
-            Object mainThread = BlackBoxCore.mainThread();
-            if (BRActivityThread.get(BlackBoxCore.mainThread())._check_performNewIntents(null, null) != null) {
-                BRActivityThread.get(mainThread).performNewIntents(
-                        token,
-                        Collections.singletonList(newIntent)
-                );
-            } else if (BRActivityThreadNMR1.get(mainThread)._check_performNewIntents(null, null, false) != null) {
-                BRActivityThreadNMR1.get(mainThread).performNewIntents(
-                        token,
-                        Collections.singletonList(newIntent),
-                        true);
-            } else if (BRActivityThreadQ.get(mainThread)._check_handleNewIntent(null, null) != null) {
-                BRActivityThreadQ.get(mainThread).handleNewIntent(token, Collections.singletonList(newIntent));
+            try {
+                Activity activity = getActivityByToken(token);
+                if (intent != null && activity != null) {
+                    intent.setExtrasClassLoader(activity.getClassLoader());
+                }
+                Intent newIntent = intent;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 && intent != null) {
+                    String referrer = getAppPackageName();
+                    if (referrer == null || referrer.isEmpty()) {
+                        referrer = BlackBoxCore.getHostPkg();
+                    }
+                    Intent wrapped = BRReferrerIntent.get()._new(intent, referrer);
+                    if (wrapped != null) {
+                        newIntent = wrapped;
+                    }
+                }
+                Object mainThread = BlackBoxCore.mainThread();
+                if (BRActivityThread.get(mainThread)._check_performNewIntents(null, null) != null) {
+                    BRActivityThread.get(mainThread).performNewIntents(
+                            token,
+                            Collections.singletonList(newIntent)
+                    );
+                    return;
+                }
+                if (BRActivityThreadNMR1.get(mainThread)._check_performNewIntents(null, null, false) != null) {
+                    BRActivityThreadNMR1.get(mainThread).performNewIntents(
+                            token,
+                            Collections.singletonList(newIntent),
+                            true);
+                    return;
+                }
+                if (BRActivityThreadQ.get(mainThread)._check_handleNewIntent(null, null) != null) {
+                    BRActivityThreadQ.get(mainThread).handleNewIntent(token, Collections.singletonList(newIntent));
+                    return;
+                }
+                if (activity != null && newIntent != null) {
+                    Instrumentation instrumentation = BRActivityThread.get(mainThread).mInstrumentation();
+                    if (instrumentation != null) {
+                        instrumentation.callActivityOnNewIntent(activity, newIntent);
+                    }
+                }
+            } catch (Throwable t) {
+                Slog.w(TAG, "handleNewIntent failed", t);
             }
         });
     }
@@ -1104,9 +1128,12 @@ public class BActivityThread extends IBActivityThread.Stub {
     }
 
     public static Activity getActivityByToken(IBinder token) {
+        if (token == null) return null;
         Map<IBinder, Object> iBinderObjectMap =
                 BRActivityThread.get(BlackBoxCore.mainThread()).mActivities();
-        return BRActivityThreadActivityClientRecord.get(iBinderObjectMap.get(token)).activity();
+        if (iBinderObjectMap == null) return null;
+        Object record = iBinderObjectMap.get(token);
+        return record == null ? null : BRActivityThreadActivityClientRecord.get(record).activity();
     }
 
     private void onBeforeCreateApplication(String packageName, String processName, Context context) {

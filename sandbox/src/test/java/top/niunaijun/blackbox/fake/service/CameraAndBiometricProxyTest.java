@@ -107,6 +107,38 @@ public class CameraAndBiometricProxyTest {
             Class<?> type = Class.forName("android.hardware." + names[i]);
             assertTrue(names[i], type.isInstance(services[i].getWho()));
         }
+        assertTrue(Class.forName("android.nfc.INfcAdapter").isInstance(new INfcAdapterProxy(new Binder()).getWho()));
+    }
+
+    public interface FakeNfcService {
+        String getAdapterInfo(String pkg, int uid);
+        boolean isEnabled();
+        int getState();
+        void setReaderMode(String pkg);
+    }
+
+    @Test public void nfcProxySanitizesPackageAndReturnsSafeDefaultsOnSecurityException() throws Throwable {
+        INfcAdapterProxy nfc = new INfcAdapterProxy(new Binder());
+        String[] received = new String[1];
+        int[] receivedUid = new int[1];
+        FakeNfcService base = new FakeNfcService() {
+            @Override public String getAdapterInfo(String pkg, int uid) {
+                received[0] = pkg;
+                receivedUid[0] = uid;
+                return "ok";
+            }
+            @Override public boolean isEnabled() { throw new SecurityException("nfc denied"); }
+            @Override public int getState() { throw new SecurityException("nfc denied"); }
+            @Override public void setReaderMode(String pkg) { throw new SecurityException("nfc denied"); }
+        };
+        ReflectionHelpers.setField(nfc, "mBase", base);
+        assertEquals("ok", nfc.invoke(null, FakeNfcService.class.getMethod("getAdapterInfo", String.class, int.class),
+                new Object[]{GUEST, UID}));
+        assertEquals(HOST, received[0]);
+        assertEquals(hostUid, receivedUid[0]);
+        assertEquals(Boolean.FALSE, nfc.invoke(null, FakeNfcService.class.getMethod("isEnabled"), null));
+        assertEquals(0, nfc.invoke(null, FakeNfcService.class.getMethod("getState"), null));
+        assertNull(nfc.invoke(null, FakeNfcService.class.getMethod("setReaderMode", String.class), new Object[]{GUEST}));
     }
 
     @Test public void cameraForwardsOnlyGuestIdentityAndPreservesIdsAndSentinels() throws Throwable {

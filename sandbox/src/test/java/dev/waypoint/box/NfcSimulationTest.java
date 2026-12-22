@@ -133,6 +133,9 @@ public class NfcSimulationTest {
         assertNotNull(messages);
         assertEquals(1, messages.length);
         assertTrue(messages[0] instanceof NdefMessage);
+        byte[] id = intent.getByteArrayExtra(NfcAdapter.EXTRA_ID);
+        assertNotNull(id);
+        assertTrue(id.length > 0);
     }
 
     @Test public void buildersIncludeOptionalApplicationRecordAndConstrainBothIntents() {
@@ -434,5 +437,31 @@ public class NfcSimulationTest {
             targetPkg -> events.add("attach:" + targetPkg));
         assertEquals(DispatchMode.SANDBOX_LAUNCHER, fallback.mode());
         assertEquals(List.of("attach:" + PKG, "start:" + PKG), events);
+    }
+
+    @Test public void nfcActivityShowsSyncStatusAndSwitchesButtonWhenSessionPresent() {
+        Uri session = Uri.parse("content://dev.waypoint.mock.session/12341234-0000-0000-0000-000012345678");
+        Intent intent = new Intent(context, NfcActivity.class).setData(session);
+        try (var controller = Robolectric.buildActivity(NfcActivity.class, intent)) {
+            NfcActivity activity = controller.setup().get();
+            findText(activity, "已收到模拟会话 · 跳转沙盒应用将自动同步定位和步频");
+            findText(activity, "同步模拟并发送 NFC");
+            findText(activity, "发送到本机应用").performClick();
+            findText(activity, "模拟发送 NFC");
+            findText(activity, "跳转到沙盒应用").performClick();
+            findText(activity, "同步模拟并发送 NFC");
+        }
+
+        PlaybackService.active = PKG;
+        PlaybackService.activeSource = session;
+        Container.imports(context).edit().putString(PKG, "支付宝").commit();
+        try (var controller = Robolectric.buildActivity(NfcActivity.class)) {
+            NfcActivity activity = controller.setup().get();
+            findText(activity, "同步模拟已开启 · 正在同步 支付宝");
+            findText(activity, "同步模拟并发送 NFC");
+        } finally {
+            PlaybackService.active = null;
+            PlaybackService.activeSource = null;
+        }
     }
 }

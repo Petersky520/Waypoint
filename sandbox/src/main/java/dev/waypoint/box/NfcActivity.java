@@ -11,6 +11,8 @@ import android.net.Uri;
 import android.nfc.NfcAdapter;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
@@ -37,16 +39,23 @@ public final class NfcActivity extends Activity {
     private static final int GREEN = 0xff006e61, INK = 0xff123e41, MUTED = 0xff496761;
     private static final int MINT = 0xffe1f2ec, RED = 0xffa43c32;
     private final ExecutorService reader = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
     private NfcAdapter nfcAdapter;
     private boolean foregroundEnabled;
     private Uri source;
     private boolean sandboxMode = true;
     private boolean manualTarget;
     private boolean updatingTarget;
-    private TextView statusView, tagDetails, appName, appPackage, resultView;
+    private TextView statusView, syncView, tagDetails, appName, appPackage, resultView;
     private LinearLayout tagCard, historyList;
     private Button sandboxButton, hostButton, picker, sendButton;
     private EditText urlInput, pkgInput;
+    private final Runnable refreshSync = new Runnable() {
+        @Override public void run() {
+            updateSyncState();
+            ui.postDelayed(this, 1000);
+        }
+    };
 
     private int dp(int n) {
         return Math.round(n * getResources().getDisplayMetrics().density);
@@ -152,6 +161,7 @@ public final class NfcActivity extends Activity {
         statusView = banner(root);
         color(statusView, INK);
         statusView.setTextColor(0xffffffff);
+        syncView = banner(root);
 
         tagCard = card(root);
         heading(tagCard, "最近读取的标签", "清除", () -> {
@@ -238,6 +248,37 @@ public final class NfcActivity extends Activity {
         hostButton.setSelected(!sandbox);
         picker.setText(sandbox ? "选择沙盒应用" : "从本机应用选择（可选）");
         refreshTarget();
+        updateSyncState();
+    }
+
+    private Uri currentSession() {
+        if (Frame.valid(source)) return source;
+        Uri activeSource = PlaybackService.activeSource;
+        return Frame.valid(activeSource) ? activeSource : null;
+    }
+
+    private void updateSyncState() {
+        if (syncView == null || sendButton == null) return;
+        Uri session = currentSession();
+        String active = PlaybackService.active;
+        if (session != null) {
+            if (active != null && session.equals(PlaybackService.activeSource)) {
+                syncView.setText("同步模拟已开启 · 正在同步 " + NfcSimulation.sandboxLabel(this, active));
+            } else {
+                syncView.setText("已收到模拟会话 · 跳转沙盒应用将自动同步定位和步频");
+            }
+            syncView.setTextColor(GREEN);
+            color(syncView, MINT);
+        } else if (active != null) {
+            syncView.setText("正在同步模拟 · " + NfcSimulation.sandboxLabel(this, active));
+            syncView.setTextColor(GREEN);
+            color(syncView, MINT);
+        } else {
+            syncView.setText("未开启模拟会话 · 如需同步定位和步频，请先在迹点开始模拟");
+            syncView.setTextColor(MUTED);
+            color(syncView, 0xffffffff);
+        }
+        sendButton.setText(sandboxMode && session != null ? "同步模拟并发送 NFC" : "模拟发送 NFC");
     }
 
     private boolean imported(String pkg) {
@@ -268,7 +309,8 @@ public final class NfcActivity extends Activity {
             dialog.setMessage("沙盒内还没有已导入的应用，请先导入测试应用")
                 .setPositiveButton("前往迹点沙盒导入", (d, i) -> {
                     Intent intent = new Intent(this, BoxActivity.class);
-                    if (source != null) intent.setData(source);
+                    Uri session = currentSession();
+                    if (session != null) intent.setData(session);
                     startActivity(intent);
                 }).show();
             return;
@@ -310,34 +352,51 @@ public final class NfcActivity extends Activity {
         String url = urlInput.getText().toString().trim();
         String pkg = selectedPackage();
         if (!sandboxMode) {
-            finishSend(NfcSimulation.dispatchToHost(this, url, pkg), url, pkg, "本机应用");
+            finishSend(NfcSimulation.dispatchToHost(this, url, pkg), url, pkg, "本机应用", false, false);
             return;
         }
+        Uri session = currentSession();
+        if (session != null) {
+            String[] missing = BoxActivity.missingLaunchPermissions(this, Build.VERSION.SDK_INT);
+            if (missing.length > 0) requestPermissions(missing, 11);
+        }
         sendButton.setEnabled(false);
-        Uri session = source;
+        boolean[] synced = new boolean[1];
         Container.worker.post(() -> {
             DispatchOutcome outcome = NfcSimulation.dispatchToSandbox(getApplicationContext(), url, pkg,
-                NfcSimulation.blackBoxBridge(), session == null ? null : targetPkg -> attachSimulation(session, targetPkg));
-            runOnUiThread(() -> finishSend(outcome, url, pkg, "沙盒应用"));
+                NfcSimulation.blackBoxBridge(), session == null ? null : targetPkg -> {
+                    synced[0] = attachSimulation(session, targetPkg);
+                });
+            runOnUiThread(() -> finishSend(outcome, url, pkg, "沙盒应用", session != null, synced[0]));
         });
     }
 
-    private void attachSimulation(Uri session, String targetPkg) {
+    private boolean attachSimulation(Uri session, String targetPkg) {
         try {
             Frame frame = Frame.read(getApplicationContext(), session);
             Container.apply(targetPkg, frame);
             startForegroundService(new Intent(this, PlaybackService.class)
                 .setData(session).putExtra("pkg", targetPkg).putExtra("launch", false));
+            return true;
         } catch (Exception ignored) {
             // Best-effort sync; NFC dispatch should still proceed if session just ended.
+            return false;
         }
     }
 
-    private void finishSend(DispatchOutcome outcome, String url, String pkg, String type) {
+    private void finishSend(DispatchOutcome outcome, String url, String pkg, String type,
+                            boolean hadSession, boolean synced) {
         if (isFinishing() || isDestroyed()) return;
         sendButton.setEnabled(true);
-        showResult(outcome.ok(), outcome.message());
+        String msg = outcome.message();
+        if (outcome.ok() && synced) {
+            msg = "已同步模拟 · " + msg;
+        } else if (outcome.ok() && hadSession) {
+            msg = msg + "（模拟会话已失效，请从迹点重新开始模拟）";
+        }
+        showResult(outcome.ok(), msg);
         if (outcome.ok()) renderHistory(NfcSimulation.addHistory(this, url, pkg, type));
+        updateSyncState();
     }
 
     private void showResult(boolean ok, String text) {
@@ -399,6 +458,7 @@ public final class NfcActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refreshTarget();
+        refreshSync.run();
         statusView.setOnClickListener(null);
         try {
             nfcAdapter = NfcAdapter.getDefaultAdapter(this);
@@ -445,6 +505,7 @@ public final class NfcActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        ui.removeCallbacks(refreshSync);
         if (foregroundEnabled) {
             try {
                 nfcAdapter.disableForegroundDispatch(this);
@@ -468,6 +529,7 @@ public final class NfcActivity extends Activity {
         } else {
             setIntent(intent);
             source = Frame.valid(intent.getData()) ? intent.getData() : null;
+            updateSyncState();
         }
     }
 

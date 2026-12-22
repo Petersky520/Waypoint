@@ -65,6 +65,9 @@ final class NfcSimulation {
                 return BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(pkg, 0);
             }
             @Override public void startActivity(Intent intent) {
+                String pkg = intent.getPackage();
+                if (pkg == null && intent.getComponent() != null) pkg = intent.getComponent().getPackageName();
+                if (pkg != null && !pkg.isEmpty()) BlackBoxCore.get().onBeforeMainLaunchApk(pkg, 0);
                 BlackBoxCore.getBActivityManager().startActivity(intent, 0);
             }
         };
@@ -223,10 +226,13 @@ final class NfcSimulation {
             : new NdefMessage(link, NdefRecord.createApplicationRecord(pkg));
     }
 
+    private static final byte[] SYNTHETIC_TAG_ID = new byte[]{0x04, 0x1A, 0x2B, 0x3C};
+
     private static Intent attachMessage(Intent intent, String packageName, NdefMessage message) {
         String pkg = trim(packageName);
         if (!pkg.isEmpty()) intent.setPackage(pkg);
         return intent.putExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, new Parcelable[]{message})
+            .putExtra(NfcAdapter.EXTRA_ID, SYNTHETIC_TAG_ID.clone())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     }
 
