@@ -37,7 +37,10 @@ with sync_playwright() as p:
     page.click('#undo')
     assert page.locator('.node').count()==2
     page.mouse.click(205,155)
-    page.fill('#speed','12')
+    page.click('#speedPresets [data-preset="run"]')
+    assert page.input_value('#speed')=='12'
+    assert page.input_value('#cadence')=='172'
+    page.fill('#cadence','120')
     page.click('[data-delta="10"]')
     assert page.input_value('#cadence')=='130'
     page.click('#favorite')

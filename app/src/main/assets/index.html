@@ -11,13 +11,13 @@
 </head>
 <body>
 <header>
-  <svg class="logo" viewBox="0 0 48 48" fill="none"><rect width="48" height="48" rx="13" fill="#008477"/><path d="M24 40C21 37 11 28 11 20a13 13 0 1 1 26 0c0 8-10 17-13 20Z" fill="white"/><path fill="#008477" d="M16 24l13-10-4 15-3-7Z"/></svg>
+  <svg class="logo" viewBox="0 0 48 48" fill="none"><defs><linearGradient id="wpLogo" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#009B8A"/><stop offset="1" stop-color="#006B60"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#wpLogo)"/><path d="M24 40C21 37 11 28 11 20a13 13 0 1 1 26 0c0 8-10 17-13 20Z" fill="white"/><path fill="#007E71" d="M16 24l13-10-4 15-3-7Z"/></svg>
   <strong>迹点</strong><span class="tagline">模拟定位</span>
   <button id="mode"><i data-icon="Box"></i><span>沙盒模式</span><i data-icon="ChevronDown"></i></button>
   <button id="apps" aria-label="本机应用" title="本机应用"><i data-icon="LayoutGrid"></i><span>本机应用</span></button>
   <button id="importApk" aria-label="导入 APK" title="导入 APK"><i data-icon="PackagePlus"></i><span>导入 APK</span></button>
-  <button id="saved" aria-label="我的收藏"><i data-icon="Star"></i><span>我的收藏</span></button>
-  <button id="help" aria-label="使用指南"><i data-icon="CircleHelp"></i><span>使用指南</span></button>
+  <button id="saved" aria-label="我的收藏" title="我的收藏"><i data-icon="Star"></i><span>我的收藏</span></button>
+  <button id="help" aria-label="使用指南" title="使用指南"><i data-icon="CircleHelp"></i><span>使用指南</span></button>
 </header>
 <main>
   <div id="map"></div>
@@ -28,15 +28,16 @@
     <div id="results" class="card" hidden></div>
   </form>
   <article class="card" id="panel">
+    <div class="sheet-handle" aria-hidden="true"></div>
     <div id="tabs">
       <button id="fixed" class="active"><i data-icon="MapPin"></i>定点模拟</button>
       <button id="route"><i data-icon="Route"></i>路线模拟</button>
     </div>
-    <div class="section">
-      <div class="row">
+    <div class="section surface-box">
+      <div class="row place-row">
         <h2 id="place"></h2>
-        <button id="copy" aria-label="复制坐标" title="复制坐标"><i data-icon="Copy"></i></button>
-        <button id="favorite" aria-label="收藏" title="收藏"><i data-icon="Star"></i></button>
+        <button id="copy" class="icon-pill" aria-label="复制坐标" title="复制坐标"><i data-icon="Copy"></i></button>
+        <button id="favorite" class="icon-pill" aria-label="收藏" title="收藏"><i data-icon="Star"></i></button>
       </div>
       <div id="fixedFields">
         <div class="pair">
@@ -55,7 +56,13 @@
       </div>
     </div>
     <div class="section controls">
-      <div class="row" id="velocity" hidden>
+      <div class="presets" id="speedPresets" role="group" aria-label="速度预设" hidden>
+        <button type="button" data-preset="walk">步行<span>5 km/h</span></button>
+        <button type="button" data-preset="jog">慢跑<span>9 km/h</span></button>
+        <button type="button" data-preset="run">跑步<span>12 km/h</span></button>
+        <button type="button" data-preset="bike">骑行<span>20 km/h</span></button>
+      </div>
+      <div class="row control-row" id="velocity" hidden>
         <i data-icon="Gauge"></i><label for="speed">移动速度</label>
         <div class="stepper"><button aria-label="减小速度值" data-delta="-0.5"><i data-icon="Minus"></i></button><input type="number" min="1" max="200" step="0.5" id="speed" value="5" inputmode="decimal"><small>km/h</small><button aria-label="增大速度值" data-delta="0.5"><i data-icon="Plus"></i></button></div>
         <div id="speedUnits" role="group" aria-label="速度单位">
@@ -64,16 +71,16 @@
           <button data-unit="pace" aria-pressed="false">分/km</button>
         </div>
       </div>
-      <div class="row" id="loopControl" hidden>
+      <div class="row control-row" id="loopControl" hidden>
         <i data-icon="Repeat"></i><label for="loops">循环次数</label>
         <button id="infiniteLoop" class="toggle" aria-pressed="false"><i data-icon="InfinityIcon"></i>无限循环</button>
         <div class="stepper"><button aria-label="减少圈数" data-delta="-1"><i data-icon="Minus"></i></button><input type="number" id="loops" min="1" max="999" value="1" inputmode="numeric"><small>圈</small><button aria-label="增加圈数" data-delta="1"><i data-icon="Plus"></i></button></div>
       </div>
-      <div class="row" id="cadenceControl">
+      <div class="row control-row" id="cadenceControl">
         <i data-icon="Footprints"></i><label for="cadence">模拟步频</label>
         <div class="stepper"><button aria-label="降低步频" data-delta="-10"><i data-icon="Minus"></i></button><input type="number" min="0" max="300" id="cadence" value="120" inputmode="numeric"><small>步/分</small><button aria-label="提高步频" data-delta="10"><i data-icon="Plus"></i></button></div>
       </div>
-      <div class="row" id="jitterControl">
+      <div class="row control-row" id="jitterControl">
         <i data-icon="Activity"></i>
         <label for="jitterToggle">拟真跑步<small>速度·步频·路线抖动</small></label>
         <button id="jitterToggle" class="toggle" aria-pressed="true">已开启</button>
@@ -83,18 +90,21 @@
     <div id="scope"></div>
   </article>
   <article class="card" id="live" hidden>
-    <div class="row"><span id="dot"></span><h2 id="liveTitle"></h2><button id="liveCopy" aria-label="复制当前坐标"><i data-icon="Copy"></i></button></div>
-    <div id="coords"></div>
-    <div id="liveSpeed" hidden></div>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="row live-header"><span id="dot"></span><h2 id="liveTitle"></h2><button id="liveCopy" class="icon-pill" aria-label="复制当前坐标" title="复制当前坐标"><i data-icon="Copy"></i></button></div>
+    <div class="live-telemetry">
+      <div id="coords"></div>
+      <div id="liveSpeed" hidden></div>
+    </div>
     <button id="launch"><i data-icon="Box"></i>启动沙盒测试应用<i data-icon="ArrowUpRight"></i></button>
     <progress id="progress" max="1" value="0"></progress>
     <div id="metrics">
-      <div><b id="time"></b>时长</div>
-      <div><b id="steps"></b>步数</div>
-      <div><b id="rate"></b>步/分</div>
-      <div id="traveled"><b></b>里程</div>
+      <div><b id="time"></b><span>时长</span></div>
+      <div><b id="steps"></b><span>步数</span></div>
+      <div><b id="rate"></b><span>步/分</span></div>
+      <div id="traveled"><b></b><span>里程</span></div>
     </div>
-    <div class="row">
+    <div class="row live-actions">
       <button class="primary" id="pause"></button>
       <button id="stop"><i data-icon="Square"></i>停止模拟</button>
     </div>
@@ -112,7 +122,8 @@
 </main>
 <div id="overlay" hidden>
   <section class="card" role="dialog" aria-modal="true" aria-labelledby="title">
-    <div class="row"><h2 id="title"></h2><button id="close" aria-label="关闭"><i data-icon="X"></i></button></div>
+    <div class="sheet-handle modal-handle" aria-hidden="true"></div>
+    <div class="row modal-head"><h2 id="title"></h2><button id="close" class="icon-pill" aria-label="关闭"><i data-icon="X"></i></button></div>
     <div id="content"></div>
   </section>
 </div>

@@ -36,8 +36,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class NfcActivity extends Activity {
-    private static final int GREEN = 0xff006e61, INK = 0xff123e41, MUTED = 0xff496761;
-    private static final int MINT = 0xffe1f2ec, RED = 0xffa43c32;
+    private static final int GREEN = 0xff008477, INK = 0xff132a35, MUTED = 0xff5f7380;
+    private static final int HERO = 0xff10333c, MINT = 0xffe5f6f2, MINT_BORDER = 0xffbce5dd;
+    private static final int CARD_BORDER = 0xffe2ecea, INPUT_BG = 0xfff4f8f7, INPUT_BORDER = 0xffd7e4e2;
+    private static final int RED = 0xffc93b32, RED_BG = 0xfffff1ef, RED_BORDER = 0xfff7cfca;
     private final ExecutorService reader = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private NfcAdapter nfcAdapter;
@@ -62,15 +64,27 @@ public final class NfcActivity extends Activity {
     }
 
     private void color(View view, int bg) {
+        surface(view, bg, 0, 16);
+    }
+
+    private void surface(View view, int bg, int stroke, int radiusDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(bg);
-        shape.setCornerRadius(dp(16));
+        shape.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) shape.setStroke(dp(1), stroke);
         view.setBackground(shape);
     }
 
     private LinearLayout column() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private LinearLayout row() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.HORIZONTAL);
+        layout.setGravity(Gravity.CENTER_VERTICAL);
         return layout;
     }
 
@@ -83,30 +97,31 @@ public final class NfcActivity extends Activity {
 
     private LinearLayout card(LinearLayout parent) {
         LinearLayout layout = add(parent, column(), 12);
-        color(layout, 0xffffffff);
-        layout.setPadding(dp(14), dp(14), dp(14), dp(12));
+        surface(layout, 0xffffffff, CARD_BORDER, 20);
+        layout.setPadding(dp(16), dp(14), dp(16), dp(14));
+        layout.setElevation(dp(2));
         return layout;
     }
 
-    private TextView label(LinearLayout parent, String title, int size, int fg, int top) {
+    private TextView label(LinearLayout parent, String title, float size, int fg, int top) {
         TextView text = add(parent, new TextView(this), top);
         text.setText(title);
         text.setTextSize(size);
         text.setTextColor(fg);
         text.setLineSpacing(dp(3), 1);
-        if (size >= 17) text.setTypeface(Typeface.DEFAULT_BOLD);
+        if (size >= 16) text.setTypeface(Typeface.DEFAULT_BOLD);
         return text;
     }
 
     private TextView banner(LinearLayout parent) {
-        TextView text = label(parent, "", 15, GREEN, 14);
-        text.setPadding(dp(16), dp(14), dp(16), dp(14));
+        TextView text = label(parent, "", 13.5f, GREEN, 10);
+        text.setPadding(dp(14), dp(12), dp(14), dp(12));
         return text;
     }
 
     private void style(Button button, boolean primary) {
         button.setTextColor(primary ? 0xffffffff : GREEN);
-        color(button, primary ? GREEN : MINT);
+        surface(button, primary ? GREEN : MINT, primary ? 0 : MINT_BORDER, 13);
     }
 
     private Button action(LinearLayout parent, String title, Runnable click) {
@@ -114,12 +129,13 @@ public final class NfcActivity extends Activity {
         button.setAllCaps(false);
         button.setText(title);
         button.setTextSize(14);
-        button.setMinHeight(dp(48));
-        button.setPadding(dp(4), dp(6), dp(4), dp(6));
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setMinHeight(dp(44));
+        button.setPadding(dp(10), dp(6), dp(10), dp(6));
         button.setOnClickListener(v -> click.run());
         if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-            if (parent.getChildCount() > 0) params.setMarginStart(dp(6));
+            if (parent.getChildCount() > 0) params.setMarginStart(dp(8));
             parent.addView(button, params);
         } else {
             add(parent, button, 10);
@@ -131,16 +147,22 @@ public final class NfcActivity extends Activity {
     private void heading(LinearLayout parent, String title, String clear, Runnable click) {
         LinearLayout row = add(parent, new LinearLayout(this), 0);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView text = label(row, title, 18, INK, 0);
+        TextView text = label(row, title, 17, INK, 0);
         text.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 2));
-        action(row, clear, click);
+        Button clearBtn = action(row, clear, click);
+        clearBtn.setMinHeight(dp(36));
+        clearBtn.setTextSize(13);
     }
 
     private EditText input(LinearLayout parent, String hint) {
-        EditText field = add(parent, new EditText(this), 8);
+        EditText field = add(parent, new EditText(this), 10);
         field.setHint(hint);
-        field.setTextSize(15);
+        field.setHintTextColor(0xff7d909c);
+        field.setTextSize(14.5f);
         field.setTextColor(INK);
+        field.setMinHeight(dp(48));
+        field.setPadding(dp(14), dp(10), dp(14), dp(10));
+        surface(field, INPUT_BG, INPUT_BORDER, 13);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         field.setSingleLine(true);
         return field;
@@ -153,14 +175,41 @@ public final class NfcActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
         LinearLayout root = column();
-        root.setPadding(dp(20), dp(20), dp(20), dp(36));
+        root.setPadding(dp(18), dp(14), dp(18), dp(32));
         scroll.addView(root);
         setContentView(scroll);
-        label(root, "NewBlackbox    /    NFC 模拟", 13, GREEN, 0);
-        label(root, "NFC 模拟", 29, INK, 4);
+
+        LinearLayout topBar = add(root, row(), 0);
+        Button back = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        back.setText("←");
+        back.setTextSize(20);
+        back.setTextColor(INK);
+        back.setPadding(0, 0, 0, 0);
+        back.setContentDescription("返回");
+        surface(back, 0xffffffff, CARD_BORDER, 12);
+        back.setOnClickListener(v -> finish());
+        topBar.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView heading = new TextView(this);
+        heading.setText("NFC 模拟");
+        heading.setTextSize(22);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setTextColor(INK);
+        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(0, -2, 1);
+        headLp.setMarginStart(dp(12));
+        topBar.addView(heading, headLp);
+        TextView badge = new TextView(this);
+        badge.setText("NewBlackbox");
+        badge.setTextSize(11.5f);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTextColor(GREEN);
+        badge.setPadding(dp(10), dp(5), dp(10), dp(5));
+        surface(badge, MINT, MINT_BORDER, 99);
+        topBar.addView(badge, new LinearLayout.LayoutParams(-2, -2));
+
         statusView = banner(root);
-        color(statusView, INK);
+        surface(statusView, HERO, 0, 16);
         statusView.setTextColor(0xffffffff);
+        statusView.setElevation(dp(2));
         syncView = banner(root);
 
         tagCard = card(root);
@@ -168,12 +217,14 @@ public final class NfcActivity extends Activity {
             tagDetails.setText("");
             tagCard.setVisibility(View.GONE);
         });
-        tagDetails = label(tagCard, "", 14, MUTED, 6);
+        tagDetails = label(tagCard, "", 13.5f, MUTED, 6);
         tagCard.setVisibility(View.GONE);
 
         LinearLayout target = card(root);
-        label(target, "发送目标", 17, INK, 0);
-        LinearLayout modes = add(target, new LinearLayout(this), 10);
+        label(target, "发送目标", 16, INK, 0);
+        LinearLayout modes = add(target, row(), 10);
+        modes.setPadding(dp(4), dp(4), dp(4), dp(4));
+        surface(modes, 0xffebf2f1, 0, 14);
         sandboxButton = action(modes, "跳转到沙盒应用", () -> setMode(true));
         hostButton = action(modes, "发送到本机应用", () -> setMode(false));
 
@@ -242,8 +293,10 @@ public final class NfcActivity extends Activity {
 
     private void setMode(boolean sandbox) {
         sandboxMode = sandbox;
-        style(sandboxButton, sandbox);
-        style(hostButton, !sandbox);
+        sandboxButton.setTextColor(sandbox ? GREEN : MUTED);
+        hostButton.setTextColor(!sandbox ? GREEN : MUTED);
+        surface(sandboxButton, sandbox ? 0xffffffff : 0x00000000, sandbox ? MINT_BORDER : 0, 11);
+        surface(hostButton, !sandbox ? 0xffffffff : 0x00000000, !sandbox ? MINT_BORDER : 0, 11);
         sandboxButton.setSelected(sandbox);
         hostButton.setSelected(!sandbox);
         picker.setText(sandbox ? "选择沙盒应用" : "从本机应用选择（可选）");
@@ -268,15 +321,15 @@ public final class NfcActivity extends Activity {
                 syncView.setText("已收到模拟会话 · 跳转沙盒应用将自动同步定位和步频");
             }
             syncView.setTextColor(GREEN);
-            color(syncView, MINT);
+            surface(syncView, MINT, MINT_BORDER, 15);
         } else if (active != null) {
             syncView.setText("正在同步模拟 · " + NfcSimulation.sandboxLabel(this, active));
             syncView.setTextColor(GREEN);
-            color(syncView, MINT);
+            surface(syncView, MINT, MINT_BORDER, 15);
         } else {
             syncView.setText("未开启模拟会话 · 如需同步定位和步频，请先在迹点开始模拟");
             syncView.setTextColor(MUTED);
-            color(syncView, 0xffffffff);
+            surface(syncView, 0xffffffff, CARD_BORDER, 15);
         }
         sendButton.setText(sandboxMode && session != null ? "同步模拟并发送 NFC" : "模拟发送 NFC");
     }
@@ -402,7 +455,7 @@ public final class NfcActivity extends Activity {
     private void showResult(boolean ok, String text) {
         resultView.setText(text);
         resultView.setTextColor(ok ? GREEN : RED);
-        color(resultView, ok ? MINT : 0xffffe9e5);
+        surface(resultView, ok ? MINT : RED_BG, ok ? MINT_BORDER : RED_BORDER, 15);
         resultView.setVisibility(View.VISIBLE);
     }
 
@@ -447,11 +500,13 @@ public final class NfcActivity extends Activity {
                 urlInput.requestRectangleOnScreen(new android.graphics.Rect(0, 0,
                     urlInput.getWidth(), urlInput.getHeight()));
             });
-            LinearLayout actions = add(entry, new LinearLayout(this), 10);
+            LinearLayout actions = add(entry, row(), 10);
             action(actions, item.favorite() ? "★ 取消收藏" : "☆ 收藏",
                 () -> renderHistory(NfcSimulation.toggleFavorite(this, item.id())));
             action(actions, "重命名", () -> rename(item));
-            action(actions, "删除", () -> renderHistory(NfcSimulation.deleteHistory(this, item.id()))).setTextColor(RED);
+            Button del = action(actions, "删除", () -> renderHistory(NfcSimulation.deleteHistory(this, item.id())));
+            del.setTextColor(RED);
+            surface(del, RED_BG, RED_BORDER, 12);
         }
     }
 

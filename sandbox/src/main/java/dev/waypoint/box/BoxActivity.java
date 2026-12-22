@@ -19,7 +19,11 @@ import java.util.concurrent.*;
 import top.niunaijun.blackbox.BlackBoxCore;
 
 public final class BoxActivity extends Activity {
-    private static final int GREEN=0xff006e61, INK=0xff123e41, MUTED=0xff496761;
+    private static final int GREEN=0xff008477, INK=0xff132a35, MUTED=0xff5f7380;
+    private static final int HERO=0xff10333c, MINT=0xffe5f6f2, MINT_BORDER=0xffbce5dd;
+    private static final int CARD_BORDER=0xffe2ecea, AMBER_BG=0xfffff3e3, AMBER_FG=0xff9e5614, AMBER_BORDER=0xfff5d4ac;
+    private static final int BLUE_BG=0xffe8f3ff, BLUE_FG=0xff1766b5, BLUE_BORDER=0xffc4dfff;
+    private static final int DANGER_BG=0xfffff1ef, DANGER_FG=0xffc93b32, DANGER_BORDER=0xfff7cfca;
     private static final String METER = "dev.waypoint.probe";
     private static final int REQ_ACTIVITY_RECOGNITION = 12;
     private static final int REQ_CAMERA = 13;
@@ -55,24 +59,52 @@ public final class BoxActivity extends Activity {
         return view;
     }
     private void color(View view,int bg) {
-        GradientDrawable shape=new GradientDrawable();
-        shape.setColor(bg); shape.setCornerRadius(dp(16)); view.setBackground(shape);
+        surface(view, bg, 0, 16);
+    }
+    private void surface(View view, int bg, int stroke, int radiusDp) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(bg);
+        shape.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) shape.setStroke(dp(1), stroke);
+        view.setBackground(shape);
     }
     private LinearLayout column() {
         LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l;
     }
-    private TextView label(LinearLayout parent,String title,int size,int fg,int top) {
+    private LinearLayout row() {
+        LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL); return l;
+    }
+    private LinearLayout card(LinearLayout parent, int top) {
+        LinearLayout c = add(parent, column(), top);
+        surface(c, 0xffffffff, CARD_BORDER, 20);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setElevation(dp(2));
+        return c;
+    }
+    private TextView label(LinearLayout parent,String title,float size,int fg,int top) {
         TextView t=add(parent,new TextView(this),top);
         t.setText(title); t.setTextColor(fg); t.setTextSize(size);
         t.setLineSpacing(dp(3),1);
-        if(size>=17) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if(size>=16) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
     private Button action(LinearLayout parent,String title,boolean primary,Runnable fn) {
-        Button b=add(parent,new Button(this),10);
-        b.setAllCaps(false); b.setText(title); b.setTextSize(15); b.setMinHeight(dp(48));
-        b.setTextColor(primary ? -1 : GREEN); color(b,primary?GREEN:0xffe1f2ec);
-        b.setOnClickListener(v->fn.run()); return b;
+        Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);
+        b.setAllCaps(false); b.setText(title); b.setTextSize(14.5f); b.setMinHeight(dp(46));
+        b.setPadding(dp(12), dp(8), dp(12), dp(8));
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(primary ? 0xffffffff : GREEN);
+        surface(b, primary ? GREEN : MINT, primary ? 0 : MINT_BORDER, 14);
+        b.setOnClickListener(v->fn.run());
+        if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (parent.getChildCount() > 0) lp.setMarginStart(dp(8));
+            parent.addView(b, lp);
+        } else {
+            add(parent, b, 10);
+        }
+        return b;
     }
     private void message(String text) {
         runOnUiThread(()-> { if (!isDestroyed()) Toast.makeText(this,text,Toast.LENGTH_LONG).show(); });
@@ -82,43 +114,89 @@ public final class BoxActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
         LinearLayout root=column();
-        root.setPadding(dp(20),dp(20),dp(20),dp(36)); scroll.addView(root);
+        root.setPadding(dp(18),dp(14),dp(18),dp(32)); scroll.addView(root);
         setContentView(scroll);
-        label(root,"NewBlackbox    /    内置沙盒",13,GREEN,0);
-        label(root,"迹点沙盒",29,INK,4);
+
+        LinearLayout topBar = add(root, row(), 0);
+        Button back = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        back.setText("←");
+        back.setTextSize(20);
+        back.setTextColor(INK);
+        back.setPadding(0, 0, 0, 0);
+        back.setContentDescription("返回");
+        surface(back, 0xffffffff, CARD_BORDER, 12);
+        back.setOnClickListener(v -> finish());
+        topBar.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView heading = new TextView(this);
+        heading.setText("迹点沙盒");
+        heading.setTextSize(22);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setTextColor(INK);
+        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(0, -2, 1);
+        headLp.setMarginStart(dp(12));
+        topBar.addView(heading, headLp);
+        TextView badge = new TextView(this);
+        badge.setText("NewBlackbox");
+        badge.setTextSize(11.5f);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setTextColor(GREEN);
+        badge.setPadding(dp(10), dp(5), dp(10), dp(5));
+        surface(badge, MINT, MINT_BORDER, 99);
+        topBar.addView(badge, new LinearLayout.LayoutParams(-2, -2));
+
         if (!BoxApp.ready) {
-            label(root,"容器初始化失败。请使用兼容的 Android 9 及以上 ARM 手机。仍可在迹点内预演路线。",16,INK,18);
+            LinearLayout err = card(root, 16);
+            label(err,"容器初始化失败。请使用兼容的 Android 9 及以上 ARM 手机。仍可在迹点内预演路线。",15,INK,0);
             return;
         }
-        status=label(root,"",15,0xffffffff,16); color(status,INK);
-        status.setPadding(dp(16),dp(16),dp(16),dp(16));
-        disconnect=action(root,"断开并停止副本",false,()->stopService(new Intent(this,PlaybackService.class)));
-        label(root,"只导入可信且获授权的测试应用。副本可能联网、读取迹点数据或使用你已授予的定位和相机权限。",14,MUTED,16);
-        action(root,"从本机应用导入",true,this::installed);
-        action(root,"选择单个 APK 文件",false,()->{
+        LinearLayout hero = add(root, column(), 14);
+        surface(hero, HERO, 0, 20);
+        hero.setPadding(dp(16), dp(16), dp(16), dp(16));
+        hero.setElevation(dp(3));
+        status=label(hero,"",14.5f,0xffffffff,0);
+        disconnect=action(hero,"断开并停止副本",false,()->stopService(new Intent(this,PlaybackService.class)));
+        disconnect.setTextColor(DANGER_FG);
+        surface(disconnect, DANGER_BG, DANGER_BORDER, 13);
+
+        LinearLayout quickCard = card(root, 14);
+        label(quickCard,"应用导入与工具",16,INK,0);
+        label(quickCard,"只导入可信且获授权的测试应用。副本可能联网或使用已授予的定位和相机权限。",12.5f,MUTED,4);
+        action(quickCard,"从本机应用导入",true,this::installed);
+        LinearLayout quickRow = add(quickCard, row(), 10);
+        action(quickRow,"选择单个 APK 文件",false,()->{
             Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/vnd.android.package-archive")
                 .addCategory(Intent.CATEGORY_OPENABLE);
             try { startActivityForResult(picker,42); }
             catch (ActivityNotFoundException e) { message("未找到可用的系统文件选择器"); }
         });
-        action(root,"使用内置测试表",false,()->{
+        action(quickRow,"使用内置测试表",false,()->{
             if (Container.imports(this).contains(METER)) launch(METER);
             else files.execute(()->readApk(null));
         });
-        action(root,"NFC 模拟",false,()->{
+        Button nfcBtn = action(quickCard,"NFC 模拟",false,()->{
             Intent nfc=new Intent(this,NfcActivity.class);
             if (source!=null) nfc.setData(source);
             startActivity(nfc);
         });
-        motionPermission = action(root, "", false, this::requestMotionPermission);
-        cameraPermission = action(root, "", false, this::requestCameraPermission);
+        nfcBtn.setTextColor(BLUE_FG);
+        surface(nfcBtn, BLUE_BG, BLUE_BORDER, 14);
+
+        LinearLayout permCard = card(root, 12);
+        label(permCard,"沙盒权限",16,INK,0);
+        label(permCard,"授权后沙盒内应用可读取拟真计步、使用相机拍照及人脸识别。",12.5f,MUTED,4);
+        LinearLayout permRow = add(permCard, row(), 10);
+        motionPermission = action(permRow, "", false, this::requestMotionPermission);
+        cameraPermission = action(permRow, "", false, this::requestCameraPermission);
+        motionPermission.setTextSize(13f);
+        cameraPermission.setTextSize(13f);
         updateMotionButton();
         updateCameraButton();
-        label(root,"沙盒内的应用",19,INK,24);
+
+        label(root,"沙盒内的应用",18,INK,20);
         list=add(root,column(),0);
-        label(root,"仅支持部分单包应用。部分系统接口或第三方服务可能不可用。移除副本仅清理沙盒内的数据。",13,MUTED,16);
-        label(root,"NewBlackbox · Kail Location  /  GPL-3.0\n迹点修改版 1.4 · 不提供担保",12,MUTED,18);
-        action(root,"开源许可与来源",false,()->{
+        label(root,"仅支持部分单包应用。部分系统接口或第三方服务可能不可用。移除副本仅清理沙盒内的数据。",12.5f,MUTED,16);
+        label(root,"NewBlackbox · Kail Location  /  GPL-3.0\n迹点修改版 1.4 · 不提供担保",11.5f,MUTED,12);
+        Button licenseBtn = action(root,"开源许可与来源",false,()->{
             StringBuilder text=new StringBuilder();
             for (String asset:new String[]{"THIRD_PARTY.md","LICENSE.txt"}) {
                 try (BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open(asset), java.nio.charset.StandardCharsets.UTF_8))) {
@@ -128,6 +206,8 @@ public final class BoxActivity extends Activity {
             }
             new AlertDialog.Builder(this).setTitle("开源许可").setMessage(text).setPositiveButton("关闭",null).show();
         });
+        licenseBtn.setTextColor(MUTED);
+        surface(licenseBtn, 0xffffffff, CARD_BORDER, 14);
         receive(getIntent());
     }
     private void receive(Intent intent) {
@@ -166,13 +246,15 @@ public final class BoxActivity extends Activity {
         lastActiveSource=PlaybackService.activeSource;
         list.removeAllViews();
         Map<String,?> items=new TreeMap<>(Container.imports(this).getAll());
-        if (items.isEmpty()) label(list,"暂时没有副本。先从上方选择一个测试包。",15,MUTED,12);
+        if (items.isEmpty()) {
+            LinearLayout empty = card(list, 10);
+            label(empty,"暂时没有副本。先从上方导入应用或使用内置测试表。",14,MUTED,0);
+        }
         for (String pkg:items.keySet()) {
             if (!Container.allowed(pkg,0)) continue;
-            LinearLayout card=add(list,column(),12);
-            color(card,0xffffffff); card.setPadding(dp(16),dp(14),dp(16),dp(10));
+            LinearLayout card=card(list, 10);
             label(card, displayName(pkg),17,INK,0);
-            label(card,pkg,13,MUTED,2);
+            label(card,pkg,12.5f,MUTED,2);
             boolean syncingCurrent = pkg.equals(lastActive) &&
                 (source == null || source.equals(PlaybackService.activeSource));
             if (!syncingCurrent) {
@@ -183,11 +265,19 @@ public final class BoxActivity extends Activity {
                     if (!BlackBoxCore.get().launchApk(pkg,0)) message("未找到可用的启动入口");
                 }));
             }
-            LinearLayout row=add(card,new LinearLayout(this),0);
+            LinearLayout row=add(card,row(),8);
             for (String title:new String[]{"停止","移除"}) {
+                boolean isRemove = title.equals("移除");
                 Button btn=new Button(this,null,android.R.attr.borderlessButtonStyle);
-                row.addView(btn,new LinearLayout.LayoutParams(0,dp(48),1));
-                btn.setText(title); btn.setTextColor(title.equals("移除")?0xffa43c32:GREEN);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,dp(40),1);
+                if (row.getChildCount() > 0) lp.setMarginStart(dp(8));
+                row.addView(btn,lp);
+                btn.setAllCaps(false);
+                btn.setText(title);
+                btn.setTextSize(13.5f);
+                btn.setTypeface(Typeface.DEFAULT_BOLD);
+                btn.setTextColor(isRemove ? DANGER_FG : MUTED);
+                surface(btn, isRemove ? DANGER_BG : 0xfff3f7f6, isRemove ? DANGER_BORDER : CARD_BORDER, 11);
                 btn.setOnClickListener(v->{
                     if(title.equals("停止")) operate(()->{
                         if (pkg.equals(PlaybackService.active)) stopService(new Intent(this,PlaybackService.class));
@@ -238,8 +328,10 @@ public final class BoxActivity extends Activity {
 
     private void updateMotionButton() {
         if (motionPermission != null) {
-            motionPermission.setText(hasMotionPermission(this, Build.VERSION.SDK_INT)
-                ? "运动权限：已授权" : "申请运动权限（未授权）");
+            boolean granted = hasMotionPermission(this, Build.VERSION.SDK_INT);
+            motionPermission.setText(granted ? "运动权限：已授权" : "申请运动权限（未授权）");
+            motionPermission.setTextColor(granted ? GREEN : AMBER_FG);
+            surface(motionPermission, granted ? MINT : AMBER_BG, granted ? MINT_BORDER : AMBER_BORDER, 13);
         }
     }
 
@@ -257,7 +349,10 @@ public final class BoxActivity extends Activity {
 
     private void updateCameraButton() {
         if (cameraPermission != null) {
-            cameraPermission.setText(hasCameraPermission(this) ? "相机权限：已授权" : "申请相机权限（未授权）");
+            boolean granted = hasCameraPermission(this);
+            cameraPermission.setText(granted ? "相机权限：已授权" : "申请相机权限（未授权）");
+            cameraPermission.setTextColor(granted ? GREEN : AMBER_FG);
+            surface(cameraPermission, granted ? MINT : AMBER_BG, granted ? MINT_BORDER : AMBER_BORDER, 13);
         }
     }
 

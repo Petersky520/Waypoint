@@ -44,6 +44,18 @@ const units={
   ms:{label:'m/s',min:0.28,max:55.56,step:0.2,from:v=>v/3.6,to:v=>Math.min(200,v*3.6)},
   pace:{label:'分/km',min:0.3,max:60,step:0.25,from:v=>60/v,to:v=>60/v}
 }
+const speedPresets={
+  walk:{speed:5,cadence:110,label:'步行'},
+  jog:{speed:9,cadence:155,label:'慢跑'},
+  run:{speed:12,cadence:172,label:'跑步'},
+  bike:{speed:20,cadence:0,label:'骑行'}
+}
+function syncPresets() {
+  document.querySelectorAll('#speedPresets [data-preset]').forEach(btn=>{
+    const preset=speedPresets[btn.dataset.preset]
+    btn.setAttribute('aria-pressed',String(preset && Math.abs(speedKmh-preset.speed)<0.05))
+  })
+}
 const validLoops=n=>Number.isInteger(n)&&n>=1&&n<=999
 const validSpeed=n=>Number.isFinite(n)&&n>=1&&n<=200
 let speedKmh=read('speedKmh',5), speedUnit=read('speedUnit','kmh')
@@ -62,6 +74,7 @@ function showSpeed() {
   $('#velocity label').textContent=speedUnit==='pace'?'每公里配速':'移动速度'
   document.querySelectorAll('#velocity [data-delta]').forEach((btn,i)=>btn.dataset.delta=i?unit.step:-unit.step)
   document.querySelectorAll('[data-unit]').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.unit===speedUnit))
+  syncPresets()
 }
 function paceText(kmh) {
   if(!kmh) return '—'
@@ -319,7 +332,7 @@ function render() {
   $('#fixed').classList.toggle('active',!route)
   $('#route').classList.toggle('active',route)
   $('#fixedFields').hidden=route
-  $('#routeFields').hidden=$('#velocity').hidden=$('#loopControl').hidden=!route
+  $('#routeFields').hidden=$('#velocity').hidden=$('#loopControl').hidden=$('#speedPresets').hidden=!route
   toggles()
   $('#place').textContent=route?(routeName||'路线规划'):selection[0]
   $('#lat').value=fmt(selection[1])
@@ -353,7 +366,16 @@ $('.controls').onclick=e=>{
 speedField.oninput=()=>{
   const unit=units[speedUnit], value=+speedField.value
   speedKmh=value>=unit.min&&value<=unit.max?unit.to(value):NaN
-  saveSettings();routeSummary()
+  saveSettings();syncPresets();routeSummary()
+}
+$('#speedPresets').onclick=e=>{
+  const btn=e.target.closest('[data-preset]')
+  if(!btn) return
+  const preset=speedPresets[btn.dataset.preset]
+  if(!preset) return
+  speedKmh=preset.speed
+  $('#cadence').value=preset.cadence
+  showSpeed();saveSettings();routeSummary()
 }
 $('#speedUnits').onclick=e=>{
   const unit=e.target.dataset.unit
@@ -651,11 +673,15 @@ $('#mode').onclick=()=>{
       if(id==='root'&&native?.checkRoot) native.checkRoot(++rootCheckId)
     })
     btn.dataset.mode=id
+    btn.classList.add('tone-'+id)
     if(mode===id) {btn.classList.add('selected');btn.append(icon('Check'))}
     box.append(btn)
   }
-  box.append(entry('管理 NewBlackbox 沙盒','导入和管理测试应用，或试用内置测试表','PackagePlus',openBox))
-  box.append(entry('NFC 模拟','读取实体标签或发送模拟 NFC 跳转到沙盒应用','Nfc',openNfc))
+  const boxEntry=entry('管理 NewBlackbox 沙盒','导入和管理测试应用，或试用内置测试表','PackagePlus',openBox)
+  boxEntry.classList.add('tone-sandbox')
+  const nfcEntry=entry('NFC 模拟','读取实体标签或发送模拟 NFC 跳转到沙盒应用','Nfc',openNfc)
+  nfcEntry.classList.add('tone-nfc')
+  box.append(boxEntry,nfcEntry)
   box.append(entry('本机应用','浏览当前空间的系统应用和已安装应用','LayoutGrid',()=>$('#apps').click()))
   box.append(entry('新手使用教程','分步了解模拟定位、路线跑步与沙盒使用','CircleHelp',()=>tutorial(0)))
   box.append(entry('隔离与授权说明','查看操作步骤','CircleHelp',guidance))
@@ -673,9 +699,12 @@ $('#launch').onclick=()=>{
       toast('正在同步模拟并启动 '+app.label)
     })
     item.dataset.sandboxApp=app.pkg
+    item.classList.add('tone-play')
     panel.append(item)
   }
-  panel.append(entry('NFC 模拟跳转','同步当前模拟并向沙盒内应用发送 NFC 标签或链接','Nfc',openNfc))
+  const nfcLaunch=entry('NFC 模拟跳转','同步当前模拟并向沙盒内应用发送 NFC 标签或链接','Nfc',openNfc)
+  nfcLaunch.classList.add('tone-nfc')
+  panel.append(nfcLaunch)
   panel.append(entry('兼容应用接口','直接选择支持迹点接口的应用，例如迹点接收器。','Smartphone',()=>{close();native.command('launch','')}))
   $('#content').append(entry('本机应用','按名称或包名搜索，筛选系统自带或支持沙盒的应用','LayoutGrid',()=>$('#apps').click()))
   $('#content').append(entry('导入 APK','选择导入到容器或交给系统安装','PackagePlus',()=>{
