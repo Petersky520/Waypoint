@@ -113,6 +113,25 @@ public class SandboxTest {
             assertEquals("dev.waypoint.mock.SANDBOX",grant.getAction());
             assertEquals(MockService.session(),grant.getData());
             assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,grant.getFlags());
+
+            activity.getSharedPreferences("imports", 0).edit()
+                .clear()
+                .putString("com.example.runner", "跑步测试")
+                .commit();
+            var sandboxApps = bridge.getClass().getMethod("sandboxApps");
+            sandboxApps.setAccessible(true);
+            org.json.JSONArray apps = new org.json.JSONArray((String) sandboxApps.invoke(bridge));
+            assertEquals(1, apps.length());
+            assertEquals("com.example.runner", apps.getJSONObject(0).getString("pkg"));
+            assertEquals("跑步测试", apps.getJSONObject(0).getString("label"));
+
+            command.invoke(bridge, "launchSandbox", "com.example.runner");
+            Intent playback = shadowOf(activity).getNextStartedService();
+            assertNotNull(playback);
+            assertEquals(dev.waypoint.box.PlaybackService.class.getName(), playback.getComponent().getClassName());
+            assertEquals(MockService.session(), playback.getData());
+            assertEquals("com.example.runner", playback.getStringExtra("pkg"));
+            assertTrue(playback.getBooleanExtra("launch", true));
         } finally {
             ac.pause().stop().destroy();
             sc.destroy();

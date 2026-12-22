@@ -662,9 +662,20 @@ $('#mode').onclick=()=>{
 }
 $('#launch').onclick=()=>{
   if(!native) return toast('请在 Android 版迹点中启动测试应用')
-  const panel=modal('启动沙盒测试应用','<p>在内置沙盒中选择可信应用或测试表，同步本次路线、坐标和步频。副本可能使用迹点已获授的权限。</p><button class="primary">打开 NewBlackbox 沙盒</button>')
+  const panel=modal('启动沙盒测试应用','<p>选择已导入的沙盒应用直接同步本次模拟并启动，或打开沙盒管理与导入新应用。</p><button class="primary">打开 NewBlackbox 沙盒</button>')
   $('#content button').onclick=openBox
-  panel.append(entry('NFC 模拟跳转','向沙盒内应用发送模拟 NFC 标签或链接','Nfc',openNfc))
+  let apps=[]
+  try { apps=native.sandboxApps?JSON.parse(native.sandboxApps()||'[]'):[] } catch {}
+  for(const app of apps) {
+    const item=entry(app.label,'同步本次模拟定位与步频并启动 · '+app.pkg,'Play',()=>{
+      close()
+      native.command('launchSandbox',app.pkg)
+      toast('正在同步模拟并启动 '+app.label)
+    })
+    item.dataset.sandboxApp=app.pkg
+    panel.append(item)
+  }
+  panel.append(entry('NFC 模拟跳转','同步当前模拟并向沙盒内应用发送 NFC 标签或链接','Nfc',openNfc))
   panel.append(entry('兼容应用接口','直接选择支持迹点接口的应用，例如迹点接收器。','Smartphone',()=>{close();native.command('launch','')}))
   $('#content').append(entry('本机应用','按名称或包名搜索，筛选系统自带或支持沙盒的应用','LayoutGrid',()=>$('#apps').click()))
   $('#content').append(entry('导入 APK','选择导入到容器或交给系统安装','PackagePlus',()=>{

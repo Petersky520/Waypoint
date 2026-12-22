@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -284,6 +285,11 @@ final class NfcSimulation {
     }
 
     static DispatchOutcome dispatchToSandbox(Context context, String rawUrl, String rawPkg, SandboxBridge bridge) {
+        return dispatchToSandbox(context, rawUrl, rawPkg, bridge, null);
+    }
+
+    static DispatchOutcome dispatchToSandbox(Context context, String rawUrl, String rawPkg, SandboxBridge bridge,
+                                             Consumer<String> beforeLaunch) {
         String url = trim(rawUrl);
         String pkg = trim(rawPkg);
         if (url.isEmpty() && pkg.isEmpty()) return failed("请输入 URL 地址或选择目标应用");
@@ -310,6 +316,7 @@ final class NfcSimulation {
                 mode = DispatchMode.SANDBOX_VIEW;
             }
             if (match != null) {
+                if (beforeLaunch != null) beforeLaunch.accept(match.packageName);
                 intent.setPackage(match.packageName).setComponent(new ComponentName(match.packageName, match.name));
                 bridge.startActivity(intent);
                 String prefix = mode == DispatchMode.SANDBOX_NDEF ? "已向沙盒应用发送 NFC 标签：" : "已通过链接跳转到沙盒应用：";
@@ -320,6 +327,7 @@ final class NfcSimulation {
             Intent launch = bridge.getLaunchIntentForPackage(pkg);
             if (launch == null) return failed("未找到可启动的沙盒入口：" + sandboxLabel(context, pkg));
             if (!url.isEmpty()) launch.setData(uri);
+            if (beforeLaunch != null) beforeLaunch.accept(pkg);
             bridge.startActivity(attachMessage(launch, pkg, message));
             return new DispatchOutcome(true, "目标沙盒应用未声明该链接协议，已启动并附带 NFC 数据：" +
                 sandboxLabel(context, pkg), DispatchMode.SANDBOX_LAUNCHER);

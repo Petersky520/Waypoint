@@ -161,11 +161,17 @@ with sync_playwright() as p:
     assert page.evaluate('window.sent')=='box'
     page.evaluate("""() => {
       window.sent = ''
+      window.sentData = ''
+      window.Waypoint.sandboxApps=()=>JSON.stringify([{pkg:'com.example.runner',label:'跑步测试'}])
       window.Waypoint.state=()=>JSON.stringify({
         plan:{points:[[31,121]],cadence:120,speed:5,sandbox:true},lat:31,lon:121,
         elapsed:1000,distance:0,length:0,steps:2,paused:false,arrived:false
       })
     }""")
+    page.click('#launch')
+    page.click('#content .entry[data-sandbox-app="com.example.runner"]')
+    assert page.evaluate('window.sent')=='launchSandbox'
+    assert page.evaluate('window.sentData')=='com.example.runner'
     page.click('#launch')
     page.click('#content button:has-text("打开 NewBlackbox 沙盒")')
     assert page.evaluate('window.sent')=='box'

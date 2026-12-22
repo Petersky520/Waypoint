@@ -173,7 +173,7 @@ public class NfcSimulationTest {
         return result;
     }
 
-    private static final class FakeBridge implements SandboxBridge {
+    private static class FakeBridge implements SandboxBridge {
         boolean ready = true;
         boolean installed = true;
         boolean failStart;
@@ -405,5 +405,34 @@ public class NfcSimulationTest {
         } finally {
             BoxApp.ready = false;
         }
+    }
+
+    @Test public void dispatchToSandboxInvokesBeforeLaunchHookPriorToStartingActivity() {
+        Container.imports(context).edit().putString(PKG, "笔记").commit();
+        List<String> events = new ArrayList<>();
+        FakeBridge recording = new FakeBridge() {
+            @Override public void startActivity(Intent intent) {
+                events.add("start:" + intent.getPackage());
+                super.startActivity(intent);
+            }
+        };
+        recording.ndef = List.of(receiver(PKG, "Reader", true));
+        DispatchOutcome outcome = dispatchToSandbox(context, URL, "", recording,
+            targetPkg -> events.add("attach:" + targetPkg));
+        assertTrue(outcome.ok());
+        assertEquals(List.of("attach:" + PKG, "start:" + PKG), events);
+
+        events.clear();
+        FakeBridge launcherBridge = new FakeBridge() {
+            @Override public void startActivity(Intent intent) {
+                events.add("start:" + intent.getPackage());
+                super.startActivity(intent);
+            }
+        };
+        launcherBridge.launch = new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(PKG, PKG + ".Main"));
+        DispatchOutcome fallback = dispatchToSandbox(context, URL, PKG, launcherBridge,
+            targetPkg -> events.add("attach:" + targetPkg));
+        assertEquals(DispatchMode.SANDBOX_LAUNCHER, fallback.mode());
+        assertEquals(List.of("attach:" + PKG, "start:" + PKG), events);
     }
 }

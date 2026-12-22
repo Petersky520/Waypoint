@@ -9,6 +9,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 
 public final class PlaybackService extends Service {
     static volatile String active;
+    static volatile Uri activeSource;
     private static final String CHANNEL = "test-playback";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Uri source;
@@ -28,16 +29,25 @@ public final class PlaybackService extends Service {
             .setOngoing(true).addAction(new Notification.Action.Builder(null,"断开",stop).build()).build());
         Container.worker.post(() -> {
             id = startId;
-            disconnect();
             String pkg = intent == null ? null : intent.getStringExtra("pkg");
-            if (!BoxApp.ready || !Container.allowed(pkg,0) || !Frame.valid(intent.getData())) {
+            Uri data = intent == null ? null : intent.getData();
+            boolean shouldLaunch = intent == null || intent.getBooleanExtra("launch", true);
+            if (!BoxApp.ready || !Container.allowed(pkg,0) || !Frame.valid(data)) {
+                disconnect();
                 stopSelf(startId);
                 return;
             }
-            source = intent.getData();
+            if (shouldLaunch || !pkg.equals(active)) {
+                disconnect();
+            } else {
+                Container.worker.removeCallbacks(tick);
+            }
+            source = data;
+            activeSource = data;
             try {
                 Container.requireInstalled(this,pkg);
                 active = pkg;
+                if (!shouldLaunch) started = true;
                 update();
             } catch (RuntimeException | LinkageError error) { end("沙盒不可用，请检查测试包与手机是否兼容"); }
         });
@@ -83,6 +93,7 @@ public final class PlaybackService extends Service {
     private void disconnect() {
         Container.worker.removeCallbacks(tick);
         source = null;
+        activeSource = null;
         started = false;
         consecutiveFailures = 0;
         String old = active;

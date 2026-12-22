@@ -7,13 +7,23 @@ import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import java.io.File;
+import java.io.FileInputStream;
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.xmlpull.v1.XmlPullParser;
+import android.util.Xml;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.entity.location.*;
 import top.niunaijun.blackbox.entity.pm.InstallResult;
 import top.niunaijun.blackbox.fake.frameworks.BLocationManager;
 
 /** All container operations are serialized on this process' worker. Only virtual user 0 is managed. */
-final class Container {
+public final class Container {
     static final Handler worker;
     static {
         HandlerThread thread = new HandlerThread("WaypointBox");
@@ -41,8 +51,46 @@ final class Container {
         if (core.isInstalled(pkg,0)) return false;
         InstallResult result = apk == null ? core.installPackageAsUser(pkg,0) : core.installPackageAsUser(apk,0);
         if (result == null || !result.success || !core.isInstalled(pkg,0)) return false;
-        imports(c).edit().putString(pkg,name).apply();
+        imports(c).edit().putString(pkg,name).commit();
         return true;
+    }
+
+    /** Reads imported sandbox apps across processes by preferring the flushed imports.xml file. */
+    public static List<String[]> readImportedApps(Context c) {
+        Map<String, String> entries = new LinkedHashMap<>();
+        boolean parsedFromDisk = false;
+        File prefsFile = new File(new File(c.getDataDir(), "shared_prefs"), "imports.xml");
+        if (prefsFile.isFile()) {
+            try (FileInputStream in = new FileInputStream(prefsFile)) {
+                XmlPullParser parser = Xml.newPullParser();
+                parser.setInput(in, "UTF-8");
+                for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
+                    if (event == XmlPullParser.START_TAG && "string".equals(parser.getName())) {
+                        String pkg = parser.getAttributeValue(null, "name");
+                        String value = parser.nextText();
+                        if (allowed(pkg, 0)) entries.put(pkg, value == null ? "" : value);
+                    }
+                }
+                parsedFromDisk = true;
+            } catch (Exception ignored) {
+                entries.clear();
+            }
+        }
+        if (!parsedFromDisk) {
+            for (Map.Entry<String, ?> e : imports(c).getAll().entrySet()) {
+                if (allowed(e.getKey(), 0)) {
+                    entries.put(e.getKey(), e.getValue() instanceof String s ? s : "");
+                }
+            }
+        }
+        List<String[]> list = new ArrayList<>(entries.size());
+        for (Map.Entry<String, String> e : entries.entrySet()) {
+            String label = BoxActivity.clean(e.getValue());
+            list.add(new String[]{e.getKey(), label.isEmpty() ? e.getKey() : label});
+        }
+        Collator collator = Collator.getInstance(Locale.getDefault());
+        list.sort(Comparator.comparing((String[] item) -> item[1], collator).thenComparing(item -> item[0]));
+        return list;
     }
 
     static void requireInstalled(Context c, String pkg) {

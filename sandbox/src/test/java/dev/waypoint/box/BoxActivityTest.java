@@ -421,4 +421,56 @@ public class BoxActivityTest {
             BoxApp.ready = false;
         }
     }
+
+    @Test public void newSessionOnPreviouslyActiveAppOffersSyncAndLaunch() {
+        Uri oldSession = Uri.parse("content://dev.waypoint.mock.session/11111111-0000-0000-0000-000012345678");
+        Uri newSession = Uri.parse("content://dev.waypoint.mock.session/22222222-0000-0000-0000-000012345678");
+        Container.imports(context).edit().putString(PKG, "Notes").commit();
+        BoxApp.ready = true;
+        PlaybackService.active = PKG;
+        PlaybackService.activeSource = oldSession;
+        try {
+            try (var controller = Robolectric.buildActivity(BoxActivity.class,
+                    new Intent(context, BoxActivity.class).setData(newSession))) {
+                BoxActivity activity = controller.setup().get();
+                findText(activity, "同步模拟并启动");
+                findText(activity, "已收到新模拟会话，请点「同步模拟并启动」切换");
+            }
+            try (var controller = Robolectric.buildActivity(BoxActivity.class,
+                    new Intent(context, BoxActivity.class).setData(oldSession))) {
+                BoxActivity activity = controller.setup().get();
+                findText(activity, "切回正在同步的副本");
+            }
+        } finally {
+            PlaybackService.active = null;
+            PlaybackService.activeSource = null;
+            BoxApp.ready = false;
+        }
+    }
+
+    @Test public void readImportedAppsReadsDiskXmlAndRespectsEmptyXml() throws Exception {
+        java.io.File prefsDir = new java.io.File(context.getDataDir(), "shared_prefs");
+        assertTrue(prefsDir.isDirectory() || prefsDir.mkdirs());
+        java.io.File xml = new java.io.File(prefsDir, "imports.xml");
+        try {
+            Container.imports(context).edit().putString("com.example.stale", "Stale").commit();
+            String content = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" +
+                "<map>\n" +
+                "  <string name=\"com.example.b\">Beta</string>\n" +
+                "  <string name=\"com.example.a\">Alpha</string>\n" +
+                "  <string name=\"dev.waypoint.mock\">Host</string>\n" +
+                "</map>\n";
+            java.nio.file.Files.write(xml.toPath(), content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            List<String[]> apps = Container.readImportedApps(context);
+            assertEquals(2, apps.size());
+            assertArrayEquals(new String[]{"com.example.a", "Alpha"}, apps.get(0));
+            assertArrayEquals(new String[]{"com.example.b", "Beta"}, apps.get(1));
+
+            java.nio.file.Files.write(xml.toPath(),
+                "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map />".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertTrue(Container.readImportedApps(context).isEmpty());
+        } finally {
+            xml.delete();
+        }
+    }
 }

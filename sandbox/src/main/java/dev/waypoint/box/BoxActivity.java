@@ -33,11 +33,15 @@ public final class BoxActivity extends Activity {
     private Uri source;
     private File pending;
     private String lastActive;
+    private Uri lastActiveSource;
     private final Runnable refresh = new Runnable() {
         public void run() {
             String active = PlaybackService.active;
-            if (!Objects.equals(lastActive,active)) render();
-            status.setText(active != null ? "正在同步  ·  " + displayName(active) :
+            Uri activeSource = PlaybackService.activeSource;
+            boolean sessionChanged = active != null && source != null && !source.equals(activeSource);
+            if (!Objects.equals(lastActive, active) || !Objects.equals(lastActiveSource, activeSource)) render();
+            status.setText(sessionChanged ? "已收到新模拟会话，请点「同步模拟并启动」切换" :
+                active != null ? "正在同步  ·  " + displayName(active) :
                 source != null ? "已收到模拟会话，选择副本启动" : "管理模式\n请从迹点开始模拟，再打开沙盒同步定位与步频。");
             disconnect.setVisibility(active == null ? View.GONE : View.VISIBLE);
             ui.postDelayed(this,1000);
@@ -159,6 +163,7 @@ public final class BoxActivity extends Activity {
     }
     private void render() {
         lastActive=PlaybackService.active;
+        lastActiveSource=PlaybackService.activeSource;
         list.removeAllViews();
         Map<String,?> items=new TreeMap<>(Container.imports(this).getAll());
         if (items.isEmpty()) label(list,"暂时没有副本。先从上方选择一个测试包。",15,MUTED,12);
@@ -168,8 +173,15 @@ public final class BoxActivity extends Activity {
             color(card,0xffffffff); card.setPadding(dp(16),dp(14),dp(16),dp(10));
             label(card, displayName(pkg),17,INK,0);
             label(card,pkg,13,MUTED,2);
-            if (!pkg.equals(lastActive)) {
+            boolean syncingCurrent = pkg.equals(lastActive) &&
+                (source == null || source.equals(PlaybackService.activeSource));
+            if (!syncingCurrent) {
                 action(card,source==null?"启动副本":"同步模拟并启动",true,()->launch(pkg));
+            } else {
+                action(card,"切回正在同步的副本",false,()->operate(()->{
+                    Container.requireInstalled(this,pkg);
+                    if (!BlackBoxCore.get().launchApk(pkg,0)) message("未找到可用的启动入口");
+                }));
             }
             LinearLayout row=add(card,new LinearLayout(this),0);
             for (String title:new String[]{"停止","移除"}) {
@@ -204,7 +216,7 @@ public final class BoxActivity extends Activity {
             BlackBoxCore core=BlackBoxCore.get();
             core.uninstallPackageAsUser(pkg,0);
             if (core.isInstalled(pkg,0)) { message("移除未完成，请重试"); return; }
-            Container.imports(this).edit().remove(pkg).apply();
+            Container.imports(this).edit().remove(pkg).commit();
         });
     }
     @SuppressLint("InlinedApi") // sdkInt is the runtime SDK supplied by the caller.

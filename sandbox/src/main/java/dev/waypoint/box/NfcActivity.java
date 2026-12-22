@@ -314,11 +314,23 @@ public final class NfcActivity extends Activity {
             return;
         }
         sendButton.setEnabled(false);
+        Uri session = source;
         Container.worker.post(() -> {
             DispatchOutcome outcome = NfcSimulation.dispatchToSandbox(getApplicationContext(), url, pkg,
-                NfcSimulation.blackBoxBridge());
+                NfcSimulation.blackBoxBridge(), session == null ? null : targetPkg -> attachSimulation(session, targetPkg));
             runOnUiThread(() -> finishSend(outcome, url, pkg, "沙盒应用"));
         });
+    }
+
+    private void attachSimulation(Uri session, String targetPkg) {
+        try {
+            Frame frame = Frame.read(getApplicationContext(), session);
+            Container.apply(targetPkg, frame);
+            startForegroundService(new Intent(this, PlaybackService.class)
+                .setData(session).putExtra("pkg", targetPkg).putExtra("launch", false));
+        } catch (Exception ignored) {
+            // Best-effort sync; NFC dispatch should still proceed if session just ended.
+        }
     }
 
     private void finishSend(DispatchOutcome outcome, String url, String pkg, String type) {

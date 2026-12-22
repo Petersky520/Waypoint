@@ -167,6 +167,15 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public String state() { return MockService.state(); }
+        @JavascriptInterface public String sandboxApps() {
+            JSONArray items = new JSONArray();
+            try {
+                for (String[] app : dev.waypoint.box.Container.readImportedApps(MainActivity.this)) {
+                    items.put(new JSONObject().put("pkg", app[0]).put("label", app[1]));
+                }
+            } catch (JSONException | RuntimeException ignored) {}
+            return items.toString();
+        }
         @JavascriptInterface public void command(String action, String data) {
             if (data.length() > 65536) return;
             runOnUiThread(() -> {
@@ -192,6 +201,21 @@ public final class MainActivity extends Activity {
                         : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
                     try { startActivity(target); }
                     catch (ActivityNotFoundException e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+                    return;
+                }
+                if ("launchSandbox".equals(action)) {
+                    Uri session = MockService.session();
+                    String pkg = data == null ? "" : data.trim();
+                    if (session == null || pkg.isEmpty()) return;
+                    String[] missing = missingStartPermissions(MainActivity.this, Build.VERSION.SDK_INT);
+                    if (missing.length > 0) requestPermissions(missing, 1);
+                    try {
+                        startForegroundService(new Intent(MainActivity.this, dev.waypoint.box.PlaybackService.class)
+                            .setData(session).putExtra("pkg", pkg));
+                    } catch (RuntimeException ignored) {
+                        Intent fallback = new Intent(MainActivity.this, dev.waypoint.box.BoxActivity.class).setData(session);
+                        startActivity(fallback);
+                    }
                     return;
                 }
                 if ("launch".equals(action)) {
